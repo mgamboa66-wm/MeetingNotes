@@ -1,124 +1,182 @@
-# MN-08 | Revisar la arquitectura de backend e integraciones después de aprobar UX
+# MN-08 | Implementar el backend local de MeetingNotes v1
 
-**Estado:** Borrador para revisión humana; no aprobado.  
-**Condición de inicio:** revisar recorrido UX, wireframes, alcance del producto y requisitos de privacidad antes de comenzar el análisis de arquitectura.  
-**Responsable del informe:** Marco.  
-**Revisión prevista:** Ronald aprueba la recomendación.
+**Estado:** Aprobado por Marco el 25 de noviembre de 2026.
 
-> Este plan organiza una revisión futura. No inicia la recomendación arquitectónica, no elige opciones por inferencia y no autoriza implementación, captura, transmisión, procesamiento externo o retención de audio.
+**Objetivo:** convertir las decisiones vigentes de producto y tecnología en un plan verificable para implementar el backend local de v1.
 
-## Objetivo
+**Resultado esperado:** backend integrado Bun + Hono para macOS y Windows, con captura local, procesamiento con OpenAI, persistencia SQLite y API alineada con el alcance aprobado.
 
-Preparar un informe de decisiones sobre límites potenciales de servicios e integraciones de backend para que Ronald lo revise y apruebe.
+**Prioridad solicitada:** completar el trabajo con urgencia; este plan no estima ni garantiza una fecha de entrega.
 
-## Condición de inicio y estado actual
+> Este plan queda aprobado para implementar el backend descrito dentro del alcance vigente. La actualización de MN-08 no implementa ni publica código. La captura, el envío a OpenAI y la retención local de audio siguen estrictamente las reglas del [alcance v1](../decisions/MEETINGNOTES_V1_SCOPE.md).
 
-La condición de inicio **no está acreditada por los documentos encontrados**:
+## Objetivo y resultado
 
-| Requisito previo | Evidencia disponible | Estado |
+Implementar el backend que soporta el flujo aprobado de v1: iniciar y detener la captura local del sistema y el micrófono en una sola pista, procesar una captura completa con OpenAI, guardar localmente la reunión y sus pendientes, y permitir consultar, editar, eliminar o reintentar según corresponda.
+
+El backend será un proceso local separado con Bun + Hono, accesible solo en `127.0.0.1:4174`. Usará SQLite mediante `bun:sqlite` y Drizzle, helpers nativos de captura para macOS y Windows, Zod y las integraciones OpenAI adoptadas en el registro técnico. No se añade shell de escritorio, nube, cuentas ni sincronización.
+
+## Autoridad, fuentes y discrepancias
+
+| Fuente | Estado | Uso en este plan |
 |---|---|---|
-| Revisar el recorrido de UX | [MN-03](./MN-03-arquitectura-informacion.md) sigue como borrador y requiere revisión de Ronald. | Pendiente |
-| Revisar wireframes | [MN-04](./MN-04-wireframes.md) aprueba preparar wireframes estáticos, pero indica que Ronald aún debe revisarlos. No se encontró un artefacto de wireframes independiente en el repositorio. | Pendiente |
-| Revisar el alcance | [El scope de v1](../MEETINGNOTES_V1_SCOPE.md) se declara aprobado, mientras [AGENTS.md](../../AGENTS.md) y [README.md](../../README.md) aún mantienen decisiones de alcance y tratamiento como pendientes. | Resolver discrepancia |
-| Revisar requisitos de privacidad | [MN-05](./MN-05-privacidad-seguridad-ciclo-vida-datos.md) es un borrador y requiere revisión de Ronald y evidencia de aprobaciones de Producto y Privacidad. | Pendiente |
+| [AGENTS.md](../../AGENTS.md) | Instrucción vigente del repo | Límites, stack base, autorización MN-08 y verificaciones que siguen pendientes. |
+| [Alcance de producto v1](../decisions/MEETINGNOTES_V1_SCOPE.md) | Aprobado | Autoridad para funciones, plataformas, datos, retención y límites de producto. |
+| [Decisiones técnicas del MVP](../decisions/TECH_DESITIONS_MVP.md) | Registra decisiones adoptadas por la persona usuaria el 25 de noviembre de 2026 | Base técnica concreta para integración local, captura, SQLite, OpenAI, estados y recuperación. Indica que no sustituye la aprobación del plan de implementación. |
+| [Contrato API](../api/API_CONTRACT.md) | Contrato técnico aplicado al backend MN-08 | Define rutas, payloads, estados, errores y recuperación implementados. |
+| [Guía frontend](../api/FRONTEND_API_GUIDE.md) | Guía alineada con el contrato vigente | La SPA todavía debe integrarse. |
+| [MN-03](./MN-03-arquitectura-informacion.md) | Aprobado por Marco | Requisitos de consulta, edición, eliminación y lista de capturas fallidas. |
+| [MN-04](./MN-04-wireframes.md) | Plan de wireframes aprobado; revisión de wireframes pendiente | Los wireframes no son un contrato técnico. Confirmar que la revisión no cambia el comportamiento de backend. |
+| [MN-10](./MN-10-modelo-datos-reuniones-transcripciones-notas.md) | Borrador no aprobado | Evidencia de cuestiones abiertas en esquema, campos, migraciones y límites entre datos transitorios y persistentes. |
+| [POC de captura](../../apps/prototypes/poc-record-audio/README.md) y [POC OpenAI](../../apps/prototypes/poc-openai-macos/README.md) | Experimentos separados | Evidencia técnica y de comportamiento; ninguno es una arquitectura de producto aprobada. |
 
-[MN-01](./MN-01-alcance-mvp.md) se registra como ejecutado según confirmación de la persona usuaria, pero no adjunta evidencia atribuible de las aprobaciones requeridas. La existencia de este plan no satisface las condiciones previas.
+**Discrepancia documental resuelta antes de implementar:** `AGENTS.md` y `README.md` se alinearon con las decisiones adoptadas en `TECH_DESITIONS_MVP.md`. No se cambia el alcance aprobado.
 
-## Fuentes y autoridad
+**Estado de privacidad:** `TECH_DESITIONS_MVP.md`, sección 8, registra aprobación de Producto y Privacidad declarada por la persona usuaria, y mantiene pendiente la revisión de Ronald, incluido el tratamiento ante objeción o retiro del consentimiento. No atribuirle aprobación. No usar audio real para verificar el flujo hasta cumplir las aprobaciones y condiciones de privacidad aplicables.
 
-- [Instrucciones del repositorio](../../AGENTS.md): aprueban Bun + Hono, Drizzle + SQL, Vercel AI SDK + Zod; mantienen pendientes la base de datos concreta, el proveedor/modelo de IA, el modo de renderizado, SSO y despliegue; restringen el tratamiento de audio sin aprobación explícita.
-- [Scope de v1](../MEETINGNOTES_V1_SCOPE.md): se declara aprobado e incluye una aplicación local, menciona SQLite y OpenAI y describe el flujo y la lógica de negocio. MN-08 pide mantener DB y proveedor/modelo pendientes; el informe deberá registrar y resolver esa diferencia sin escoger por inferencia.
-- [Contrato API](../api/API_CONTRACT.md): propuesta técnica alineada al scope; sus rutas y detalles permanecen sujetos a revisión.
-- [Guía frontend](../FRONTEND_API_GUIDE.md): guía basada en una API propuesta, no un contrato implementado.
-- [README de prototipos](../../apps/prototypes/README.md): los POCs son experimentos aislados, no una arquitectura de producto aprobada.
+No se encontró una plantilla de planes aprobada. Se conserva este archivo y el formato Markdown existente; eso no establece una plantilla normativa.
 
-## Hechos, supuestos y preguntas abiertas
+## Hechos comprobables
 
-### Hechos
+- El alcance exige aplicación local en macOS y Windows, historial SQLite, captura combinada, idioma es/en por reunión, consulta y edición de título/resumen/pendientes, eliminación manual y las reglas de retención de audio y transcripción del scope.
+- Las decisiones técnicas adoptan API Bun + Hono en `127.0.0.1:4174`, helper Swift/Core Audio en macOS, helper Python/PyAudioWPatch/WASAPI en Windows, `bun:sqlite` + `drizzle-orm/bun-sqlite`, migraciones SQL versionadas, `gpt-transcribe` por REST con segmentos de 20 MiB y solapamiento breve, y AI SDK + OpenAI para notas estructuradas.
+- El procesamiento corre en segundo plano con estado durable. El reintento es manual con el mismo `captureId`; no hay reintentos automáticos ni timeout propio por llamada. Al reiniciar, los estados `transcribing` o `summarizing` sin staging válido pasan a `failed`; con staging y WAV presente se descarta el staging y se conserva el audio; con staging y WAV ausente se finaliza la reunión.
+- Marco confirmó para esta implementación HTTP 202 en `POST /api/meetings`, sondeo por `GET /api/captures/{captureId}`, `meetingId` al completar, unicidad local por `captureId`, respuesta idempotente para solicitudes repetidas, staging temporal de notas nunca expuesto ni transcript y los orígenes exactos de SPA `http://127.0.0.1:5173` y `http://localhost:5173`. Estas aclaraciones están registradas en la sección 9 de `TECH_DESITIONS_MVP.md`.
+- Los estados adoptados son `starting → capturing → stopping → ready → transcribing → summarizing → completed`, con `failed` ante error. Las capturas fallidas se listan con `limit=20` por defecto, cursor opaco y `failureCode`; los errores usan `{ error: { code, message } }` sanitizado.
+- `meetingDate` y el borrado individual de un pendiente están excluidos por las decisiones técnicas. La transcripción no se persiste ni se expone.
+- `apps/api/` ya contiene el proceso Bun + Hono, persistencia Drizzle, migración SQL, helpers nativos, rutas y configuración propias. `packages/contracts/` y `tests/` siguen reservados y no tienen contenido de producto.
+- Los dos POCs tienen manifiestos y lockfiles propios. El POC de captura persiste y expone WAVs de una manera incompatible con el ciclo de vida del producto; el POC OpenAI es solo macOS, usa estado en memoria y elimina audio ante fallo. Ambos requieren adaptación y no deben copiarse como producto sin aplicar las reglas de v1.
+- `MN-03` está aprobado. `MN-04` aprueba preparar wireframes, pero la revisión de Ronald está pendiente. Esto no cambia los requisitos de datos del scope; cualquier cambio de comportamiento surgido de la revisión se debe evaluar antes de alterar el contrato.
 
-- El stack base aprobado para el trabajo es Bun + Hono, Drizzle + SQL y Vercel AI SDK + Zod.
-- El producto no tiene una API integrada, contratos compartidos implementados ni suite consolidada: `apps/api/`, `packages/contracts/` y `tests/` son espacios reservados.
-- El scope de v1 menciona SQLite y OpenAI. El requerimiento de MN-08 mantiene pendientes la base de datos y el proveedor/modelo; esos puntos no se tratarán como decisiones finales.
-- El contrato de API actual es una propuesta; no debe confundirse con un contrato aprobado para implementación.
+## Supuestos de trabajo
 
-### Supuestos de trabajo
+| Supuesto | Motivo | Impacto si resulta falso / cómo confirmarlo |
+|---|---|---|
+| “Backend de v1” incluye los adaptadores de captura de ambas plataformas y todas las operaciones backend necesarias para guardar, editar, borrar y reintentar. | Es el alcance de v1 y las decisiones técnicas adoptadas describen ambos helpers. | Si “listo” significa un incremento menor, se debe recortar y aprobar el alcance del incremento antes de implementarlo. |
+| La ubicación del proceso API es `apps/api/`. | El mapa del repositorio reserva ese directorio para la API. | Implementado en ese directorio; no se movieron ni integraron los POCs completos. |
+| No se crea workspace ni manifiesto raíz; API y web conservan procesos y manifiestos separados. | Decisión técnica del MVP. | Si la operación local requiere otra distribución, necesita decisión y aprobación adicionales. |
 
-- El informe será de análisis y recomendación, no una especificación lista para codificar. Si se espera detalle de implementación, habrá que ampliar el alcance después de la revisión.
-- Los límites se expresarán como responsabilidades conceptuales y no como nombres de paquetes, servicios desplegables o archivos existentes.
-- Las alternativas se compararán dentro del stack aprobado. Cualquier dependencia o tecnología adicional se identificará como propuesta sujeta a aprobación.
+## Verificación que sigue pendiente
 
-### Preguntas abiertas
+Las aclaraciones de API, unicidad, reintentos, staging de resultado y origen local ya fueron confirmadas por Marco y están registradas en `TECH_DESITIONS_MVP.md` §9. No se reabren durante la implementación.
 
-1. ¿Qué evidencia registrará la revisión de Ronald del recorrido UX y de los wireframes?
-2. ¿Cómo se resolverá la discrepancia entre el scope de v1 y las instrucciones/README sobre alcance y tratamiento?
-3. ¿Qué aprobaciones de Producto y Privacidad se requieren antes de analizar una integración que envíe audio o transcripción a un proveedor?
-4. ¿El informe debe limitarse a arquitectura conceptual o incluir contratos candidatos con ejemplos de payloads, errores e idempotencia?
-5. ¿Qué alternativas aprobadas deben incluirse además de las que aparecen en las fuentes actuales?
+1. **Sistema de archivos y permisos:** verificar en macOS y Windows creación, lectura, retención, borrado y permisos bajo las rutas del sistema operativo. El backend trata los errores y no devuelve rutas.
+2. **Recuperación durable:** verificar con datos sintéticos staging, interrupción entre etapas, reintentos y ausencia de duplicados. No usar reuniones reales.
+3. **Privacidad operativa:** la revisión de Ronald sobre objeciones o retiro del consentimiento sigue pendiente; no se atribuye como aprobada ni se usan reuniones reales para validar.
+4. **Validación en Windows:** identificar un equipo Windows para verificar el helper y el ciclo completo. La captura WASAPI no se puede declarar probada con una revisión solo en macOS.
 
-## Alcance del informe futuro
+## Alcance
 
-El informe comparará límites y responsabilidades potenciales para:
+### Incluido
 
-- Interfaz y API local.
-- Captura por plataforma y su frontera con el backend, sin seleccionar helper o mecanismo de captura.
-- Transcripción y generación de notas, separando la interfaz del proveedor de su implementación concreta.
-- Validación de entradas y salidas con Zod y el papel del Vercel AI SDK.
-- Persistencia mediante Drizzle + SQL, dejando la base concreta pendiente.
-- Contratos relacionados con metadatos de reuniones, ciclo de vida de transcripciones y notas.
-- Errores, reintentos, idempotencia, procesamiento síncrono o en segundo plano, solo como alternativas a comparar.
-- Implicaciones de privacidad y seguridad de cada flujo de datos.
+- API local Hono en Bun en el host y puerto adoptados, con validación de entrada/salida Zod y errores sanitizados.
+- Adaptación de la captura nativa aprobada para macOS y Windows. Se requieren ambas fuentes; si una falla, no se acepta audio parcial. Solo una captura confirmada completa se procesa.
+- Persistencia local SQLite mediante Drizzle y migraciones SQL versionadas aplicadas antes de aceptar solicitudes.
+- Integración de transcripción con `gpt-transcribe` por REST y generación estructurada de resumen/pendientes con AI SDK, Zod, idioma de reunión y configuración acordada.
+- Estados durables de captura y procesamiento, reintento manual, recuperación al reiniciar, lista paginada de fallidas y eliminación manual del audio fallido.
+- Operaciones de consulta, edición y eliminación de reuniones y pendientes dentro de los límites aprobados.
+- Aplicar el ciclo de vida del scope: al éxito conservar reunión y pendientes y borrar audio/transcripción locales; ante fallo de procesamiento descartar transcripción y conservar el audio sin vencimiento automático hasta reintento o eliminación manual.
+- Alinear `API_CONTRACT.md` y `FRONTEND_API_GUIDE.md` con las decisiones adoptadas antes de integrar clientes.
 
-Quedan fuera la elección final de base de datos, proveedor/modelo, modo de renderizado, SSO, despliegue, versiones, estructura de workspaces, creación de dependencias y toda implementación.
+### Excluido
 
-## Alternativas que debe evaluar el informe
+- Construir o rediseñar la interfaz web completa, un shell de escritorio, instalador o mecanismo empaquetado de arranque.
+- Cuentas de MeetingNotes, inicio de sesión, nube, SSO, sincronización entre computadoras o proveedores distintos de OpenAI.
+- Guardar/exponer transcripciones, eliminar automáticamente audio fallido o reuniones, guardar audio de éxito, añadir respaldos automáticos o cifrado propio.
+- `meetingDate`, eliminación individual de `ActionItem`, marcar pendientes como completados o categorías adicionales de notas.
+- Integrar los POCs como aplicaciones completas o copiar su tratamiento de WAVs, estado en memoria o limpieza de error.
+- Publicar, crear remoto de GitHub o desplegar el backend.
 
-- SQLite frente a PostgreSQL, sin seleccionar una opción.
-- OpenAI, la referencia exploratoria Whisper + Claude y posponer el procesamiento externo hasta obtener las aprobaciones necesarias. La referencia Whisper + Claude no se describirá como completamente local si la transcripción se envía a Claude.
-- Responsabilidades dentro de una API local frente a adaptadores o procesos separados, explicando costos operativos, límites y consecuencias sin fijar arquitectura.
-- Procesamiento con respuesta completa frente a trabajo en segundo plano, teniendo en cuenta que los detalles del contrato vigente son propuestas.
-- Mantener la orientación local del scope de v1 y describir por separado las preguntas de nube/SSO, sin decidir su integración.
+## Contratos, datos y límites externos
 
-Cada alternativa debe presentar ventajas, desventajas, supuestos, riesgos y aprobaciones requeridas. La recomendación de Marco debe identificar qué opción favorece y por qué, pero Ronald debe aprobarla antes de considerar cerrada cualquier decisión.
+| Elemento | Base adoptada | Trabajo previo a implementación |
+|---|---|---|
+| `Meeting` y `ActionItem` | Esquema SQLite, título/idioma/resumen/pendientes; borrado en cascada. | Implementado en `apps/api/drizzle/` y `src/db/schema.ts`; no añade campos excluidos. |
+| `Capture` | `captureId` opaco, filename privado, estado durable y unicidad de reunión. | Implementado con transición condicional para reclamar proceso y unicidad SQL por `captureId`. |
+| Capturas fallidas | `{ items, nextCursor }`, `limit=20` inicial y catálogo sanitizado. | Implementado; orden por `failedAt` descendente e id descendente. No incluye ruta, audio, transcripción ni error crudo de proveedor. |
+| Procesamiento | Segundo plano, idioma es/en, mismo `captureId` en reintento manual, sin timeout ni reintentos automáticos. | Implementado con 202, estado consultable, staging y recuperación; validación de runtime pendiente. |
+| OpenAI | Transcripción por endpoint de audio; notas estructuradas con `store: false`; credencial solo en servidor. | Adaptador implementado con Zod y sin logs sensibles; no se hicieron llamadas reales al proveedor. |
+| Datos locales | Rutas macOS/Windows y directorio `failed-audio/`. | Rutas, permisos de directorio y tratamiento de fallos implementados; comprobación en cada SO pendiente. |
 
-## Impacto actual y componentes
+El contrato ya excluye `meetingDate`, usa los estados adoptados y describe el flujo asíncrono con 202, sondeo por `captureId`, reintento manual, staging y orígenes exactos.
 
-No hay componentes de backend de producto que modificar. El informe considerará responsabilidades conceptuales asociadas a `apps/api/`, `apps/web/`, `packages/contracts/` y los adaptadores necesarios, pero esos espacios están reservados y vacíos. Los POCs pueden aportar observaciones; no se asumirán como base del producto.
+## Componentes afectados
 
-## Contratos, datos y dependencias
+| Componente actual | Estado y evidencia | Cambio previsto |
+|---|---|---|
+| `apps/api/` | Backend Bun + Hono de MN-08. | Implementación inicial terminada; queda verificar el runtime y los helpers por plataforma. |
+| `packages/contracts/` | Solo `.gitkeep`; no hay decisión de workspace o contrato compartido implementado. | Decidir en la etapa de contrato si se usa para tipos compartidos o se mantienen contratos por proceso; no asumir importaciones/estructura por inferencia. |
+| `tests/` | Solo `.gitkeep`; no hay suite integrada. | Añadir la validación aprobada que necesite el backend, sin afirmar que existe infraestructura ni agregar dependencias nuevas sin aprobación. |
+| POC de captura | Código Bun/Hono y helpers Swift/Python independientes. | Referencia para el protocolo helper/API; adaptación selectiva de captura al flujo durable y privado de v1. |
+| POC OpenAI | Código Bun con flujo macOS, transcripción y notas en memoria. | Referencia para formato de audio/OpenAI; adaptación necesaria para persistencia, estados, retención y AI SDK adoptado. |
+| `docs/api/API_CONTRACT.md` y `docs/api/FRONTEND_API_GUIDE.md` | Alineados con el procesamiento asíncrono adoptado. | Actualizados junto con la implementación; conectar la SPA cuando se implemente. |
+| `AGENTS.md` y `README.md` | Alineados con las decisiones técnicas y el estado del backend. | Actualizados para distinguir implementación y verificación pendiente; no ampliar el scope. |
 
-- El análisis cubrirá contratos candidatos para metadatos de reunión, transcripción y notas; no creará ni aprobará campos, endpoints, estados o esquemas.
-- El informe distinguirá transcripción temporal de datos de notas persistidos y reflejará las reglas de retención aprobadas, si las hubiera, sin habilitar el tratamiento.
-- Se utilizará como marco el stack aprobado. No se agregarán dependencias ni versiones.
-- La elección de base de datos, proveedor/modelo, renderizado, SSO y despliegue permanece abierta conforme a MN-08.
+## Dependencias
 
-## Riesgos y mitigaciones
+- Tecnologías adoptadas: Bun + Hono; Drizzle + SQL con SQLite local por computadora; `bun:sqlite` y `drizzle-orm/bun-sqlite`; Vercel AI SDK + Zod; OpenAI como proveedor.
+- Decisiones técnicas registran `gpt-transcribe` para transcripción, `ai` + `@ai-sdk/openai` y `gpt-6.2-sol` para notas. `apps/api/package.json` fija esas dependencias y `apps/api/bun.lock` conserva la resolución.
+- No se propone tecnología ni dependencia nueva. Los POCs tienen lockfiles independientes y no autorizan crear un workspace raíz.
+- La clave OpenAI se configura solo en el servidor por el mecanismo local documentado en las decisiones; no se copia al navegador ni se incluye en el repositorio.
 
-- **Iniciar antes de las revisiones:** exigir evidencia de los cuatro requisitos previos antes de comenzar el informe técnico.
-- **Confundir decisiones del scope con decisiones de arquitectura:** etiquetar el scope como fuente de producto y sus menciones a SQLite/OpenAI como puntos que MN-08 debe reconciliar con sus decisiones expresamente pendientes.
-- **Aprobación implícita de procesamiento externo:** identificar qué datos cruzarían cada frontera y no enviar datos reales ni configurar proveedores durante esta actividad.
-- **Usar los POCs como arquitectura aprobada:** presentar su código como evidencia experimental únicamente.
-- **Cerrar contratos demasiado pronto:** etiquetar campos, rutas, estados y payloads como candidatos hasta que Ronald los apruebe.
+## Alternativas relevantes
 
-## Secuencia de trabajo
+| Tema | Evidencia / alternativa | Estado para este plan |
+|---|---|---|
+| Procesamiento síncrono o asíncrono | Marco confirmó 202 y procesamiento en segundo plano. | Aplicado en `POST /api/meetings`; estado consultable por `GET /api/captures/{captureId}`. |
+| Estado de trabajo | Captura durable frente a recurso Operation separado. | Se usa `captureId`; no se añade recurso Operation. |
+| POCs | Mantenerlos aislados frente a adaptar su captura y flujo OpenAI al producto. | El plan permite adaptación selectiva bajo las decisiones adoptadas; no convierte ninguno en arquitectura completa ni cambia sus directorios. |
+| Base de datos/proveedor | SQLite local y OpenAI frente a otros destinos. | SQLite y OpenAI están adoptados para v1; no se reabren ni se comparan alternativas fuera del alcance. |
 
-1. Confirmar y enlazar la revisión de UX, wireframes, scope y privacidad; mantener MN-08 en espera mientras falte evidencia.
-2. Resolver la discrepancia documental sobre el estado del scope y las aprobaciones de tratamiento.
-3. Inventariar límites actuales y decisiones técnicas sin inferir componentes implementados.
-4. Preparar el informe comparativo de servicios, datos, contratos e integraciones dentro del stack aprobado.
-5. Marco entrega el informe a Ronald y registra comentarios, aprobación y decisiones aún abiertas.
-6. Planificar cualquier implementación como trabajo separado, después de las aprobaciones correspondientes.
+## Secuencia de implementación y estado
+
+1. **Aprobar MN-08 y autorizar la implementación — completado.** Marco aprobó el plan y posteriormente pidió implementarlo dentro del alcance vigente.
+2. **Alinear autoridad y documentos — completado.** `AGENTS.md`, `README.md`, alcance, contrato API y guía frontend reflejan las decisiones actuales.
+3. **Cerrar el contrato y el esquema — completado en código/documentación.** Se fijaron tipos SQL, unicidad, estados, orden/cursor y códigos estables sin añadir campos excluidos.
+4. **Preparar la aplicación API — implementado.** `apps/api/` tiene manifiesto/lockfile, Hono, configuración local, carga de clave de OpenAI y validación de origen.
+5. **Crear persistencia durable — implementado; migración no ejecutada en una base de usuario.** Drizzle, migración SQL versionada y recuperación de inicio están en el backend.
+6. **Integrar la captura — código implementado; compilación/ejecución nativa pendiente.** El intento de compilar Swift falló porque el toolchain y el SDK de este entorno tienen versiones incompatibles; no se ejecutó el helper. Windows requiere un equipo Windows.
+7. **Implementar procesamiento durable — implementado; llamadas reales a OpenAI no realizadas.** Segmentación, generación estructurada, staging, unicidad, limpieza y conservación de audio están conectados.
+8. **Completar operaciones API — implementado.** Salud, captura, estado, stop, procesamiento, cola fallida, historial y edición/eliminación están alineados con el contrato.
+9. **Validar recuperación y plataformas — pendiente.** Se debe verificar con datos sintéticos; Windows requiere un equipo Windows. No se deben usar reuniones reales.
+10. **Entregar para revisión — pendiente de verificación multiplataforma.** No publicar ni desplegar.
 
 ## Criterios de aceptación verificables
 
-1. Hay evidencia registrada de revisión del recorrido UX y los wireframes por Ronald.
-2. El scope y los requisitos de privacidad tienen revisión y autoridad documental aclaradas antes de iniciar el análisis.
-3. Marco entrega un informe de decisiones con alternativas, ventajas, desventajas, supuestos, riesgos y aprobaciones pendientes.
-4. El informe mantiene DB, proveedor/modelo, renderizado, SSO y despliegue como decisiones pendientes.
-5. No se selecciona una opción por inferencia y no comienza la implementación.
-6. Ronald revisa el informe y sus decisiones quedan registradas.
+1. El backend escucha solo en `127.0.0.1:4174`; la protección por origen local acordada evita solicitudes de páginas no autorizadas según el diseño aprobado.
+2. Una migración válida se aplica antes de aceptar solicitudes; un fallo de migración impide iniciar la API sin modificar datos de manera silenciosa.
+3. El inicio, estado y detención de captura funcionan con ambos helpers; si falta una fuente, el helper falla o el archivo WAV no está completo, no se procesa una captura parcial.
+4. El procesamiento usa el idioma de la reunión, valida la salida estructurada y crea como máximo una reunión local por `captureId`, incluso ante reenvíos concurrentes según la semántica acordada.
+5. La consulta muestra estados durables hasta `completed` o `failed`; después de reiniciar, un trabajo interrumpido sigue la recuperación adoptada y permite reintento manual con el mismo audio.
+6. En éxito se conservan reunión y pendientes y se borran las copias locales de audio y transcripción. En fallo se descarta la transcripción y se conserva el audio sin vencimiento automático hasta reintento o borrado manual.
+7. La lista de capturas fallidas es paginada y solo entrega los campos adoptados; respuestas y logs no exponen claves, audio, transcripciones, prompts, rutas ni mensajes internos de OpenAI.
+8. Consulta, edición y eliminación de reuniones cumplen el alcance; eliminar una reunión elimina sus pendientes; no existe borrado individual de pendiente ni `meetingDate` en el contrato.
+9. El contrato API y la guía frontend describen el mismo flujo asíncrono, estados, respuestas y recuperación.
+10. La validación documenta resultados por macOS y Windows. No se declara probado un sistema operativo que no se haya verificado en un equipo de esa plataforma.
 
-## Validación y reversión
+## Validación
 
-La validación será documental: comprobar que se cumplieron las condiciones de inicio, que las alternativas cubren los criterios y que cada decisión conserva su estado y evidencia. No hay código de producto que validar y no se ejecutan comandos ni pruebas.
+`bun run check` en `apps/api/` pasó. `bun run native:build:macos` se intentó, pero falló por incompatibilidad entre el toolchain Swift 6.4.0.34.1 y el SDK instalado Swift 6.4.0.31.4; también se bloqueó la caché de módulos fuera del workspace. No se ejecutaron pruebas, la migración en runtime ni llamadas a OpenAI. Windows requiere verificación en una máquina de ese sistema. No se usaron audios reales.
 
-La reversión no aplica a este plan documental. Cualquier implementación posterior deberá definir su propio plan de cambios, migración y reversión antes de afectar datos o integraciones.
+La matriz pendiente debe cubrir entradas inválidas, límites del estado de captura, WAV incompleto, estados durable/reinicio, salida de IA inválida, idempotencia local, caída entre etapas, limpieza/retención, eliminación, cursores y filtrado de errores/logs. Las pruebas futuras con OpenAI no usarán reuniones reales ni enviarán datos fuera del flujo aprobado.
+
+## Riesgos y mitigaciones
+
+- **Contrato contradictorio:** resuelto al alinear contrato y guía con el flujo asíncrono antes de completar handlers.
+- **Pérdida o retención incorrecta de audio:** probar rutas de éxito, fallo, reinicio y borrado; no usar limpieza de los POCs como referencia normativa.
+- **Duplicados o costos repetidos:** impedir reuniones duplicadas localmente por captura; informar que una caída tras una solicitud aceptada por OpenAI puede requerir otro procesamiento/costo.
+- **Exposición desde localhost:** definir orígenes permitidos y validar peticiones; no exponer API en interfaces de red externas.
+- **Fugas de datos:** evitar contenido sensible, claves, rutas y transcripciones en logs y respuestas; no persistir transcripciones ni crear vencimientos/backups no aprobados.
+- **Migración destructiva:** revisar cambios de esquema antes de aplicarlos; no prometer rollback, backup o recuperación de datos que el producto no tiene definidos.
+- **Diferencias de plataforma:** captura Windows requiere verificación real en Windows; revisión en macOS no acredita el comportamiento WASAPI.
+- **Suposición de código reutilizable:** los POCs tienen tratamientos incompatibles con v1. Adaptar solo el comportamiento acordado y mantener separados sus manifiestos y lockfiles.
+
+## Reversión
+
+La reversión de este documento es restaurar una versión previa de MN-08. Para la implementación, el plan de migración de datos debe describir compatibilidad y riesgos antes de ejecutarse. No hay política aprobada de backup ni se promete rollback que restaure datos locales. Ante una migración o fallo de archivos, la implementación debe fallar de forma visible y conservar los datos que no estén autorizados a borrarse; el comportamiento exacto de recuperación se debe concretar en los pasos de esquema y sistema de archivos.
+
+## Aprobación y autorización de implementación
+
+Marco aprobó MN-08 el 25 de noviembre de 2026 cuando pidió dejar aprobado únicamente el plan. En una instrucción posterior pidió explícitamente implementar MN-08; esa autorización inicia el trabajo dentro del alcance vigente, sin ampliar v1 ni autorizar publicación o despliegue.
+
+Durante la implementación se fijan y documentan los tipos y la nullabilidad del esquema, el orden y cursor de historial y el catálogo de errores. El staging temporal y la recuperación acordados se implementan sin exponer resultados antes de borrar el WAV. La revisión pendiente de Ronald no se atribuye como aprobada y no se usarán reuniones reales para verificar el flujo. La captura en Windows requiere verificación en un equipo Windows; la revisión desde macOS no acredita ese funcionamiento.

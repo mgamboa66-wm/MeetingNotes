@@ -4,9 +4,9 @@ MeetingNotes convierte conversaciones de reuniones en un resumen y una lista de 
 
 ## Estado del proyecto
 
-El alcance de producto de v1 está aprobado y se describe en [docs/MEETINGNOTES_V1_SCOPE.md](docs/MEETINGNOTES_V1_SCOPE.md). El producto será una aplicación local para macOS y Windows, con historial local en SQLite y procesamiento con OpenAI. El alcance no equivale a un plan técnico de implementación ni significa que la aplicación integrada ya exista.
+El alcance de producto de v1 está aprobado y se describe en [docs/decisions/MEETINGNOTES_V1_SCOPE.md](docs/decisions/MEETINGNOTES_V1_SCOPE.md). Las decisiones técnicas adoptadas están en [TECH_DESITIONS_MVP.md](docs/decisions/TECH_DESITIONS_MVP.md). El backend MN-08 ya tiene una implementación inicial en `apps/api/`; la integración de la interfaz y la verificación en macOS/Windows siguen pendientes.
 
-El repositorio contiene dos POCs independientes. Todavía no contiene una aplicación de producto integrada ni un manifiesto raíz de dependencias o workspace. El contrato API y la guía para frontend son propuestas de trabajo alineadas al alcance aprobado.
+El repositorio contiene dos POCs independientes y el backend local separado. No contiene una aplicación de escritorio integrada ni un manifiesto raíz de dependencias o workspace. El contrato API y la guía frontend describen el contrato del backend implementado.
 
 ## Alcance aprobado de v1
 
@@ -23,18 +23,20 @@ El documento de alcance aprobado contiene las reglas de negocio completas, compa
 ## Estructura
 
     apps/
-      api/                 # reservado para la API del producto, aún no integrada
+      api/                 # backend Bun + Hono MN-08
       web/                 # reservado para la interfaz del producto, aún no integrada
       prototypes/          # dos POCs independientes con configuración propia
     packages/
       contracts/           # reservado para contratos compartidos
-    tests/                 # reservado; sin suite del producto
+    tests/                 # reservado; sin suite consolidada del producto
     docs/
       api/
-        API_CONTRACT.md    # propuesta técnica de contrato API
-      FRONTEND_API_GUIDE.md
-      MEETINGNOTES_V1_SCOPE.md
-      plans/               # planes con estados individuales
+        API_CONTRACT.md
+        FRONTEND_API_GUIDE.md
+      decisions/
+        MEETINGNOTES_V1_SCOPE.md
+        TECH_DESITIONS_MVP.md
+      plans/               # planes con estados individuales, incluido MN-08 aprobado
 
 Los directorios reservados no significan que la aplicación, el workspace o la arquitectura estén implementados o aprobados.
 
@@ -47,24 +49,22 @@ Cada POC conserva su propio manifiesto, lockfile e instrucciones en su README. N
 
 ## Stack técnico aprobado
 
-- **Frontend:** React con TypeScript estricto. Vike (vike-react) se recomienda para rutas basadas en archivos y permite SSR, SPA o SSG según las necesidades. Vite es su motor integrado y normalmente no se configura por separado.
-- **Backend:** Bun + Hono.
-- **Datos:** Drizzle + SQL con SQLite local por computadora. La integración concreta de SQLite (better-sqlite3 o integración de Bun) sigue pendiente. MongoDB requiere aprobación adicional.
-- **IA y validación:** Vercel AI SDK (ai) y Zod para validar datos y esquemas de herramientas. OpenAI es el proveedor aprobado para el flujo v1; los modelos y detalles concretos de integración siguen pendientes.
+- **Frontend:** React + TypeScript estricto en una SPA Vite para el MVP.
+- **Backend:** API Bun + Hono como proceso separado en `127.0.0.1:4174`; helpers nativos para macOS y Windows.
+- **Datos:** Drizzle + SQL con SQLite local; el MVP adopta `bun:sqlite`, `drizzle-orm/bun-sqlite`, rutas de datos por sistema operativo y migraciones versionadas.
+- **IA y validación:** Vercel AI SDK + Zod; OpenAI es el proveedor aprobado y los modelos/configuración adoptados se documentan en `TECH_DESITIONS_MVP.md`.
+- **API backend:** proceso en `127.0.0.1:4174`, procesamiento asíncrono consultable por `captureId`, unicidad de reuniones por captura y orígenes SPA locales fijados en la sección 9 del registro técnico.
 - **Interfaz y estado remoto:** Tailwind CSS y TanStack Query con fetch nativo. Zustand se usará solo si React Context no resulta suficiente.
 - **Autenticación:** v1 no tendrá cuentas ni inicio de sesión. Si se aprueba un despliegue futuro en la nube, se usará el gateway SSO compartido.
 
-La aprobación del stack y el alcance no determina versiones de dependencias, modo de renderizado, integración de los POCs, estructura de workspaces, arquitectura completa ni detalles de implementación.
+El detalle técnico adoptado se registra en [TECH_DESITIONS_MVP.md](docs/decisions/TECH_DESITIONS_MVP.md). Los POCs siguen siendo experimentos separados; MN-08 autoriza la implementación del backend descrito, no la conversión íntegra de un POC en producto.
 
-## Decisiones técnicas pendientes
+## Verificación y trabajo pendiente
 
-- Permisos y detalles de captura nativa, y recuperación ante interrupciones en cada plataforma.
-- Modelos y configuración de OpenAI.
-- Integración de SQLite, ruta y protección local de los archivos de audio fallidos.
-- Reintentos, idempotencia, timeouts y recuperación ante cierre inesperado.
-- Host y puerto local e integración de la API con la aplicación de escritorio.
-- Detalles de la lista de capturas fallidas, paginación y eliminación individual de pendientes.
-- Versiones de dependencias, modo de renderizado (SSR, SPA o SSG), CI y publicación.
+- Verificación real de captura Windows en un equipo Windows.
+- Verificación del helper, permisos y flujo de captura en macOS con el entorno local.
+- Revisión pendiente de Ronald sobre objeciones o retiro del consentimiento; no atribuirle aprobación.
+- Integración de la SPA, CI y publicación, fuera del backend implementado.
 
 El alcance completo de v1 y las decisiones de negocio no deben volver a marcarse como pendientes. Cualquier ampliación o cambio de ese alcance requiere aprobación.
 
