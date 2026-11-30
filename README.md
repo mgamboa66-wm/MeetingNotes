@@ -4,14 +4,14 @@ MeetingNotes convierte conversaciones de reuniones en un resumen y una lista de 
 
 ## Estado del proyecto
 
-El alcance de producto de v1 está aprobado y se describe en [docs/decisions/MEETINGNOTES_V1_SCOPE.md](docs/decisions/MEETINGNOTES_V1_SCOPE.md). Las decisiones técnicas adoptadas están en [TECH_DESITIONS_MVP.md](docs/decisions/TECH_DESITIONS_MVP.md). El backend MN-08 ya tiene una implementación inicial en `apps/api/`; la integración de la interfaz y la verificación en macOS/Windows siguen pendientes.
+El alcance de producto de v1 está aprobado y se describe en [docs/decisions/MEETINGNOTES_V1_SCOPE.md](docs/decisions/MEETINGNOTES_V1_SCOPE.md). Las decisiones técnicas adoptadas están en [TECH_DESITIONS_MVP.md](docs/decisions/TECH_DESITIONS_MVP.md). El backend MN-08 está implementado en `apps/api/` y la primera SPA conectada a su API está en `apps/web/`; la verificación del flujo de captura en macOS/Windows sigue pendiente.
 
-El repositorio contiene dos POCs independientes y el backend local separado. No contiene una aplicación de escritorio integrada ni un manifiesto raíz de dependencias o workspace. El contrato API y la guía frontend describen el contrato del backend implementado.
+El repositorio contiene dos POCs independientes, el backend local y una primera SPA frontend en `apps/web/` integrada con el contrato del backend. No contiene una aplicación de escritorio empaquetada ni un manifiesto raíz de dependencias o workspace; la interfaz y la API se ejecutan como procesos separados.
 
 ## Alcance aprobado de v1
 
 - Capturar localmente el audio del sistema y el micrófono y combinarlos en una sola pista.
-- Mostrar un aviso de consentimiento visible y persistente; el aviso no verifica por sí mismo el consentimiento de participantes.
+- Mostrar un diálogo antes de cada captura que recuerda informar a las personas participantes; la confirmación no verifica por sí misma su consentimiento.
 - Enviar el audio a OpenAI para transcribirlo y procesar la transcripción con OpenAI para generar el resumen y los pendientes. La persona usuaria elige español o inglés por reunión.
 - Guardar localmente el título, idioma, resumen y pendientes. No guardar la transcripción en el historial.
 - Si el procesamiento termina correctamente, borrar las copias locales del audio y la transcripción. Si falla, descartar la transcripción y conservar el audio sin vencimiento automático hasta que se reintente o se elimine manualmente.
@@ -24,7 +24,7 @@ El documento de alcance aprobado contiene las reglas de negocio completas, compa
 
     apps/
       api/                 # backend Bun + Hono MN-08
-      web/                 # reservado para la interfaz del producto, aún no integrada
+      web/                 # SPA React + TypeScript con Vite, integrada con la API local
       prototypes/          # dos POCs independientes con configuración propia
     packages/
       contracts/           # reservado para contratos compartidos
@@ -64,10 +64,11 @@ El detalle técnico adoptado se registra en [TECH_DESITIONS_MVP.md](docs/decisio
 - Verificación real de captura Windows en un equipo Windows.
 - Verificación del helper, permisos y flujo de captura en macOS con el entorno local.
 - Revisión pendiente de Ronald sobre objeciones o retiro del consentimiento; no atribuirle aprobación.
-- Integración de la SPA, CI y publicación, fuera del backend implementado.
+- Verificación manual del flujo completo de la SPA con captura real en macOS y Windows.
+- CI y publicación siguen fuera del alcance de la configuración actual.
 
 El alcance completo de v1 y las decisiones de negocio no deben volver a marcarse como pendientes. Cualquier ampliación o cambio de ese alcance requiere aprobación.
 
 ## Desarrollo y validación
 
-No hay comandos de desarrollo o validación en la raíz ni una suite consolidada de pruebas. Consulta el README del POC correspondiente para conocer sus instrucciones; esas instrucciones aplican únicamente a dicho experimento y no son comandos de producto.
+No hay comandos de desarrollo o validación en la raíz ni una suite consolidada de pruebas. Para la interfaz, consulta [apps/web/README.md](apps/web/README.md); para el backend, [apps/api/README.md](apps/api/README.md). Los POCs mantienen instrucciones independientes en sus propios README.

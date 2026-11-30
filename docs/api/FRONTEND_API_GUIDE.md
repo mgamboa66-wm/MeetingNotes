@@ -1,10 +1,10 @@
 # MeetingNotes — guía de integración para frontend
 
-**Estado:** guía alineada con el [contrato API del backend v1](API_CONTRACT.md) y el backend MN-08. La aplicación web de producto aún no está implementada.
+**Estado:** guía alineada con el [contrato API del backend v1](API_CONTRACT.md) y el backend MN-08. `apps/web/` contiene una primera SPA integrada con estos endpoints; este documento sigue siendo la fuente del contrato entre ambos procesos.
 
 ## Responsabilidad del frontend
 
-El frontend presenta el aviso de consentimiento, controla la captura local, permite elegir español o inglés para cada reunión, muestra el estado del procesamiento y presenta el historial local. El backend realiza la captura nativa, transcribe y genera las notas, y guarda el historial en SQLite.
+El frontend muestra un diálogo recordatorio antes de cada captura, controla la captura local, permite elegir español o inglés para cada reunión, muestra el estado del procesamiento y presenta el historial local. El backend realiza la captura nativa, transcribe y genera las notas, y guarda el historial en SQLite.
 
 El frontend trabaja con un **captureId** opaco. No construye rutas de archivos, no lee el audio y no envía audio ni transcripciones. La captura combina audio del sistema y micrófono en una sola pista. Las capturas cuyo procesamiento falla permanecen disponibles localmente para reintentar o eliminar, incluso después de cerrar y volver a abrir la aplicación.
 
@@ -12,8 +12,8 @@ El frontend trabaja con un **captureId** opaco. No construye rutas de archivos, 
 
 1. **Iniciar captura** — llamar a **POST /api/captures** y guardar el **captureId** devuelto. La respuesta incluye el estado actual; si es `failed`, mostrar el error y no intentar detenerla.
 2. **Mostrar estado o nivel** — consultar **GET /api/captures/{captureId}** hasta que pase a `capturing`; el nivel, si está presente, es un número entre 0 y 1. Si pasa a `failed`, mostrar el error.
-3. **Detener captura** — cuando el estado sea `capturing`, llamar a **POST /api/captures/{captureId}/stop**. La respuesta **ready** indica que el backend dejó el archivo combinado listo.
-4. **Iniciar procesamiento** — solicitar el idioma y llamar a **POST /api/meetings** con **captureId** y **outputLanguage**. No enviar audio, transcripción, resumen ni pendientes. La API devuelve HTTP 202 con el `captureId` y estado.
+3. **Detener captura** — cuando el estado sea `capturing`, llamar a **POST /api/captures/{captureId}/stop**. La respuesta **ready** indica que el backend dejó el archivo combinado listo. El usuario ya eligió el título y el idioma antes de iniciar la captura.
+4. **Iniciar procesamiento** — después de recibir **ready**, llamar automáticamente a **POST /api/meetings** con **captureId**, **outputLanguage** y el **title** opcional. No enviar audio, transcripción, resumen ni pendientes. La API devuelve HTTP 202 con el `captureId` y estado. Si el inicio automático falla o se restaura una captura en `ready`, ofrecer una acción para continuar o reintentar el procesamiento.
 5. **Consultar progreso** — sondear **GET /api/captures/{captureId}** hasta `completed` o `failed`. En `completed`, usar el `meetingId` devuelto para cargar **GET /api/meetings/{meetingId}** y actualizar historial/caché.
 6. **Recuperar fallos** — al abrir la aplicación, consultar **GET /api/captures?status=failed&limit=20&cursor=...**. Reintentar con un POST manual a **POST /api/meetings** usando el mismo `captureId`, o eliminar con **DELETE /api/captures/{captureId}**.
 
@@ -151,10 +151,10 @@ El cliente debe basarse en códigos estables, no en texto libre. No mostrar erro
 - La API acepta solo los orígenes `http://127.0.0.1:5173` y `http://localhost:5173`; rechaza origen ausente o diferente. El frontend usa el proxy local de Vite para `/api`.
 - El resultado estructurado puede quedar temporalmente en SQLite, no visible por API, mientras se elimina el WAV. Nunca se conserva la transcripción. Si el borrado falla, el backend marca la captura como `failed` y mantiene el audio reintentable.
 - No escribir audio, transcripciones, claves de proveedor ni respuestas sensibles en logs del navegador.
-- Mantener el aviso visible y persistente según el alcance aprobado. El aviso no comprueba por sí mismo el consentimiento de participantes.
+- Mostrar el diálogo de recordatorio antes de iniciar cada captura. La confirmación no comprueba por sí misma el consentimiento de participantes.
 - No hay cuentas, login ni sincronización en v1. El historial es local a cada computadora.
 - El uso de OpenAI y el tratamiento de audio descrito en el alcance v1 están aprobados. La eliminación local no elimina datos que el proveedor pudiera conservar conforme a los controles vigentes de la cuenta.
 
-## Detalles de cliente aún por definir
+## Implementación actual del cliente
 
-La SPA aún debe elegir su intervalo/backoff de sondeo y conectar las mutaciones a TanStack Query. El contrato ya fija los códigos de fallo, el orden y cursor del historial, el `202` con sondeo por `captureId`, la exclusión de `meetingDate`, la lista paginada de fallidas y la política de reintento manual.
+La SPA implementa sondeo con TanStack Query: cada 1 s mientras captura, cada 1,2 s durante los estados `starting`/`stopping` y con backoff de 1,8 a 7,2 s durante transcripción o generación de notas. Los errores temporales de consulta también usan backoff acotado. El sondeo se detiene en estados terminales y al quedar `ready`; las mutaciones invalidan o actualizan las consultas relacionadas. El contrato también fija los códigos de fallo, el orden y cursor del historial, el `202` con sondeo por `captureId`, la exclusión de `meetingDate`, la lista paginada de fallidas y la política de reintento manual.

@@ -2,6 +2,8 @@
 
 **Estado:** Plan documental aprobado por Marco (25 de noviembre de 2026).
 
+**Nota de actualización:** el 30 de noviembre de 2026 se aprobó mostrar el recordatorio de consentimiento solo en un diálogo antes de cada captura, sin banner persistente. No cambia el tratamiento de audio, transcripciones ni resultados.
+
 **Registro de aprobación:** Marco aprobó este plan el 25 de noviembre de 2026.
 
 **Objetivo:** documentar el tratamiento de datos aprobado para v1 y separar esos requisitos de los detalles técnicos que siguen pendientes.
@@ -19,7 +21,7 @@
 ## Reglas de producto aprobadas en v1
 
 - MeetingNotes es una aplicación local para macOS y Windows. Captura el audio del sistema y el micrófono y los combina en una sola pista.
-- Antes del uso muestra un aviso visible y persistente. El aviso no bloquea la captura ni verifica por sí mismo el consentimiento de las personas participantes.
+- Antes de cada captura muestra un diálogo que recuerda informar a las personas participantes y permite cancelar o confirmar que fueron informadas. El diálogo no verifica su consentimiento.
 - El backend local envía el audio a OpenAI para transcribirlo y procesar allí la transcripción para generar el resumen y los pendientes. OpenAI es el proveedor aprobado para este flujo.
 - Cada computadora conserva su propio historial en SQLite. El acceso depende de la cuenta del sistema operativo; v1 no tiene cuentas de MeetingNotes ni sincronización.
 - Si el procesamiento termina correctamente, se conserva localmente el título, el idioma elegido, el resumen y los pendientes. Se eliminan el audio y la transcripción locales; la transcripción no forma parte del historial.
@@ -43,7 +45,7 @@ No se propone otro proveedor de IA, almacenamiento remoto, autenticación de cue
 
 | Etapa y datos | Requisito aprobado | Revisión pendiente, limitada a detalles no definidos |
 |---|---|---|
-| Aviso y captura | Aviso visible y persistente antes del uso; captura del sistema y micrófono en macOS y Windows, combinados en una pista. El aviso no bloquea la captura ni comprueba el consentimiento de participantes. | Definir permisos e indicadores específicos de cada plataforma, incluyendo permisos denegados o revocados. El comportamiento con una sola fuente disponible no está definido; no se debe asumir que una captura parcial satisface el requisito de combinar ambas fuentes. |
+| Recordatorio y captura | Diálogo antes de cada captura que permite cancelar o confirmar que se informó a participantes; captura del sistema y micrófono en macOS y Windows, combinados en una pista. El diálogo no comprueba el consentimiento de participantes. | Definir permisos e indicadores específicos de cada plataforma, incluyendo permisos denegados o revocados. El comportamiento con una sola fuente disponible no está definido; no se debe asumir que una captura parcial satisface el requisito de combinar ambas fuentes. |
 | Procesamiento exitoso | El audio se envía a OpenAI para transcribirlo y generar las notas. Se guardan localmente título, idioma, resumen y pendientes; se eliminan el audio y la transcripción locales. | Definir la configuración concreta del modelo e integración OpenAI y documentar los controles de la cuenta aplicables. La eliminación local no se describe como eliminación de copias externas. |
 | Fallo y reintento | Se descarta la transcripción. El audio fallido permanece local, sin vencimiento automático, hasta un reintento exitoso o eliminación manual; la captura aparece para reintentar o eliminar. | Definir la recuperación ante cierres inesperados, temporales y archivos huérfanos para que la implementación cumpla el ciclo aprobado. No introducir vencimiento automático ni retención adicional. |
 | Historial y eliminación | Historial local en SQLite, accesible según la cuenta del sistema operativo. No conserva transcripciones ni se elimina automáticamente. La persona usuaria puede editar y eliminar manualmente reuniones con sus pendientes. | Confirmar integración concreta de SQLite y protección local de base de datos, audio fallido y credenciales. Determinar cómo logs o respaldos afectan el cumplimiento, sin añadir copias o retención fuera del alcance. |
@@ -63,13 +65,13 @@ Estas preguntas no reabren las decisiones de producto aprobadas; delimitan la im
 
 **Incluye:** documentar el flujo aprobado, distinguirlo de detalles técnicos abiertos y registrar la revisión de la matriz y de esas preguntas.
 
-**Fuera de alcance:** cambiar el aviso, los proveedores, la captura requerida, la retención, el destino de datos o el almacenamiento aprobado; implementar captura o controles; enviar datos reales; definir detalles técnicos por inferencia; realizar una evaluación jurídica por jurisdicción.
+**Fuera de alcance:** cambiar el diálogo aprobado o presentar su confirmación como verificación de consentimiento; cambiar los proveedores, la captura requerida, la retención, el destino de datos o el almacenamiento aprobado; implementar captura o controles; enviar datos reales; definir detalles técnicos por inferencia; realizar una evaluación jurídica por jurisdicción.
 
 El plan no sustituye al plan de implementación requerido antes de integrar el producto. Cualquier cambio al comportamiento aprobado requiere una nueva aprobación de alcance.
 
 ## Criterios de revisión
 
-- La matriz refleja el aviso, captura combinada, procesamiento OpenAI, acceso local, historial, reintentos, retención y eliminación tal como están definidos en el alcance aprobado.
+- La matriz refleja el diálogo recordatorio, captura combinada, procesamiento OpenAI, acceso local, historial, reintentos, retención y eliminación tal como están definidos en el alcance aprobado.
 - Las tecnologías mencionadas coinciden con el stack de v1; OpenAI es el único proveedor de IA considerado en este plan y SQLite es el almacenamiento local aprobado.
 - Cada pendiente se limita a un detalle no definido y no cambia el comportamiento, destino ni retención de datos autorizados.
 - Se documenta la revisión solicitada a Ronald, Producto y Privacidad, junto con comentarios o decisiones sobre los detalles pendientes. Esa revisión no reabre el alcance aprobado.

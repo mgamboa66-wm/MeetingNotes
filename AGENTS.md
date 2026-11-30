@@ -8,7 +8,7 @@ La aprobación del alcance autoriza únicamente ese comportamiento de producto. 
 
 ## Mapa del repositorio
 
-- **apps/web/**: espacio reservado para la interfaz del producto; todavía no contiene una aplicación integrada.
+- **apps/web/**: SPA React + TypeScript estricta servida por Vite, con integración inicial al backend local mediante el proxy `/api`.
 - **apps/api/**: implementación del backend MN-08; consulta su README para el estado de dependencias, configuración y validación pendiente.
 - **apps/prototypes/**: dos POCs con código y configuración independientes. Ninguno forma una arquitectura de producto aprobada.
 - **packages/contracts/**: espacio reservado; todavía no contiene contratos implementados.
@@ -35,7 +35,7 @@ Para el backend MN-08 también se adoptó: `POST /api/meetings` responde 202 y e
 
 ## Desarrollo y validación
 
-El backend de **apps/api/** tiene manifiesto y lockfile propios; los POCs de **apps/prototypes/** mantienen los suyos. No hay un manifiesto raíz, workspace de producto ni configuración de pruebas consolidada. No inventes comandos de desarrollo o validación para la raíz. Consulta el README del componente y no ejecutes comandos de npm, bun u otras herramientas sin que la persona usuaria lo solicite.
+El backend de **apps/api/**, la SPA de **apps/web/** y los POCs de **apps/prototypes/** mantienen sus propias configuraciones; no hay un manifiesto raíz, workspace de producto ni configuración de pruebas consolidada. No inventes comandos de desarrollo o validación para la raíz. Consulta el README del componente y no ejecutes comandos de npm, bun u otras herramientas sin que la persona usuaria lo solicite.
 
 ## Convenciones
 
