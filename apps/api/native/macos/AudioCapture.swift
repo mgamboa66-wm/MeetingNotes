@@ -37,6 +37,7 @@ final class WaveFileWriter {
     private let url: URL
     private let sampleRate: UInt32
     private var handle: FileHandle
+    private var isClosed = false
     private(set) var dataBytes: UInt32 = 0
 
     init(url: URL, sampleRate: UInt32) throws {
@@ -68,12 +69,18 @@ final class WaveFileWriter {
         try handle.seek(toOffset: 0)
         try handle.write(contentsOf: Self.header(sampleRate: sampleRate, dataBytes: dataBytes))
         try handle.close()
+        isClosed = true
         return dataBytes + 44
     }
 
-    func discard() {
-        try? handle.close()
-        try? FileManager.default.removeItem(at: url)
+    func discard() throws {
+        if !isClosed {
+            try? handle.close()
+            isClosed = true
+        }
+        if FileManager.default.fileExists(atPath: url.path) {
+            try FileManager.default.removeItem(at: url)
+        }
     }
 
     private static func header(sampleRate: UInt32, dataBytes: UInt32) -> Data {
@@ -145,7 +152,7 @@ final class BoundedRecordingWriter {
             let previousFailure = failureMessage
             stateLock.unlock()
             if let previousFailure {
-                writer.discard()
+                try? writer.discard()
                 self.writer = nil
                 throw CaptureFailure(description: previousFailure)
             }
@@ -154,19 +161,19 @@ final class BoundedRecordingWriter {
                 self.writer = nil
                 return bytes
             } catch {
-                writer.discard()
+                try? writer.discard()
                 self.writer = nil
                 throw error
             }
         }
     }
 
-    func discard() {
+    func discard() throws {
         stateLock.lock()
         recording = false
         stateLock.unlock()
-        queue.sync {
-            writer?.discard()
+        try queue.sync {
+            try writer?.discard()
             writer = nil
         }
     }
@@ -283,19 +290,24 @@ final class SystemAudioCapture {
             self.recordingURL = nil
             return RecordingSummary(fileName: recordingURL.lastPathComponent, bytes: bytes)
         } catch {
-            recordingWriter.discard()
+            try? recordingWriter.discard()
             self.recordingWriter = nil
             self.recordingURL = nil
             throw error
         }
     }
 
-    func abort() {
+    func abort() throws {
         stopAudioDevice()
-        recordingWriter?.discard()
+        let writer = recordingWriter
         recordingWriter = nil
-        if let recordingURL { try? FileManager.default.removeItem(at: recordingURL) }
+        let url = recordingURL
         recordingURL = nil
+        if let writer {
+            try writer.discard()
+        } else if let url, FileManager.default.fileExists(atPath: url.path) {
+            try FileManager.default.removeItem(at: url)
+        }
     }
 
     func level() -> Double {
@@ -481,7 +493,7 @@ let recordingFile: String
 do {
     recordingFile = try capture.start(recordingsDirectory: recordingsDirectory)
 } catch {
-    capture.abort()
+    try? capture.abort()
     emit(["type": "error", "message": error.localizedDescription])
     exit(1)
 }
@@ -494,15 +506,33 @@ meterTimer.setEventHandler {
 }
 meterTimer.resume()
 
-while let command = readLine(), command.trimmingCharacters(in: .whitespacesAndNewlines) != "stop" {}
+var command: String?
+while let line = readLine() {
+    let normalized = line.trimmingCharacters(in: .whitespacesAndNewlines)
+    if normalized == "stop" || normalized == "cancel" {
+        command = normalized
+        break
+    }
+}
 meterTimer.cancel()
+
+if command == "cancel" {
+    do {
+        try capture.abort()
+        emit(["type": "cancelled"])
+        exit(0)
+    } catch {
+        emit(["type": "error", "message": error.localizedDescription])
+        exit(1)
+    }
+}
 
 do {
     let summary = try capture.stop()
     emit(["type": "stopped", "fileName": summary.fileName, "bytes": summary.bytes])
     exit(0)
 } catch {
-    capture.abort()
+    try? capture.abort()
     emit(["type": "error", "message": error.localizedDescription])
     exit(1)
 }

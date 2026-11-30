@@ -2,6 +2,8 @@
 
 **Estado:** Aprobado por Marco el 25 de noviembre de 2026.
 
+**Addendum aprobado por Marco el 30 de noviembre de 2026:** la persona puede cancelar una captura activa; el backend debe descartar el audio parcial sin procesarlo y conservar una captura para eliminación manual si el borrado local falla.
+
 **Objetivo:** convertir las decisiones vigentes de producto y tecnología en un plan verificable para implementar el backend local de v1.
 
 **Resultado esperado:** backend integrado Bun + Hono para macOS y Windows, con captura local, procesamiento con OpenAI, persistencia SQLite y API alineada con el alcance aprobado.
@@ -12,7 +14,7 @@
 
 ## Objetivo y resultado
 
-Implementar el backend que soporta el flujo aprobado de v1: iniciar y detener la captura local del sistema y el micrófono en una sola pista, procesar una captura completa con OpenAI, guardar localmente la reunión y sus pendientes, y permitir consultar, editar, eliminar o reintentar según corresponda.
+Implementar el backend que soporta el flujo aprobado de v1: iniciar, detener o cancelar la captura local del sistema y el micrófono en una sola pista; procesar una captura completa con OpenAI; guardar localmente la reunión y sus pendientes; y permitir consultar, editar, eliminar o reintentar según corresponda.
 
 El backend será un proceso local separado con Bun + Hono, accesible solo en `127.0.0.1:4174`. Usará SQLite mediante `bun:sqlite` y Drizzle, helpers nativos de captura para macOS y Windows, Zod y las integraciones OpenAI adoptadas en el registro técnico. No se añade shell de escritorio, nube, cuentas ni sincronización.
 

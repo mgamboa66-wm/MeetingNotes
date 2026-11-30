@@ -102,7 +102,7 @@ Respuesta 201. El body refleja el estado durable de la captura al responder. Si 
 
 #### GET /api/captures/{captureId}
 
-Devuelve el estado durable de una captura. Esperar a `capturing` antes de permitir detenerla y comprobar `failed` antes de enviar la petición de stop. Mientras captura puede incluir el nivel de audio normalizado entre 0 y 1. En `completed` incluye `meetingId`; `failed` incluye `failedAt` y `failureCode`. No incluye rutas locales ni audio.
+Devuelve el estado durable de una captura. Esperar a `capturing` antes de permitir detenerla o cancelarla y comprobar `failed` antes de enviar esas peticiones. Mientras captura puede incluir el nivel de audio normalizado entre 0 y 1. Durante una cancelación en curso, `stopping` incluye `cancelRequested: true`, para que el frontend pueda retomar la cancelación tras una interrupción de conexión. En `completed` incluye `meetingId`; `failed` incluye `failedAt` y `failureCode`. No incluye rutas locales ni audio.
 
 Respuesta 200:
 
@@ -136,9 +136,25 @@ Respuesta 200:
       "completedAt": "2026-11-24T10:30:00-06:00"
     }
 
+#### POST /api/captures/{captureId}/cancel
+
+Solicita cancelar una captura activa. La API registra durablemente la intención, envía la orden al helper nativo en segundo plano y responde sin esperar a que termine el cierre del archivo. No inicia transcripción ni genera notas. El cliente consulta `GET /api/captures/{captureId}` hasta que el registro desaparezca o pase a `failed`.
+
+Respuesta 202:
+
+    {
+      "captureId": "cap_opaque_value",
+      "status": "stopping",
+      "cancelRequested": true,
+      "startedAt": "2026-11-24T10:00:00.000Z",
+      "updatedAt": "2026-11-24T10:02:00.000Z"
+    }
+
+Cuando el helper confirma que eliminó el archivo, el backend elimina el registro; el `404 NOT_FOUND` al consultar después de una cancelación aceptada confirma que terminó. Si el borrado local falla, el estado consultado pasa a `failed` con `CANCEL_CLEANUP_FAILED`; el audio queda disponible solo para eliminación manual desde capturas fallidas. Un `409 CAPTURE_NOT_READY` indica que otra transición ya comenzó o que la captura no está activa.
+
 #### GET /api/captures?status=failed&limit=20&cursor=...
 
-Lista capturas fallidas cuyo audio está disponible para reintentar. Usa `limit=20` por defecto, acepta hasta 100 y usa un cursor opaco. El orden es `failedAt` descendente y luego `captureId` descendente. La lista no expone rutas ni audio.
+Lista capturas fallidas cuyo audio está disponible localmente. Usa `limit=20` por defecto, acepta hasta 100 y usa un cursor opaco. El orden es `failedAt` descendente y luego `captureId` descendente. Algunas capturas, como una cancelación cuyo archivo no pudo borrarse, solo permiten eliminarse y no se pueden reintentar. La lista no expone rutas ni audio.
 
 Respuesta 200:
 
@@ -157,7 +173,7 @@ Respuesta 200:
 
 #### DELETE /api/captures/{captureId}
 
-Elimina manualmente una captura fallida y su audio local. No aplica una fecha de vencimiento automática.
+Elimina manualmente una captura fallida y su audio local, incluso cuando el audio parcial proviene de una cancelación incompleta. No aplica una fecha de vencimiento automática.
 
 Respuesta 204, sin cuerpo. Si la captura está activa o procesándose, la API devuelve 409.
 
@@ -289,7 +305,7 @@ Códigos HTTP y usos:
 | 403 | `ORIGIN_NOT_ALLOWED`: `Origin` ausente o distinto de los dos permitidos. |
 | 404 | `NOT_FOUND`: reunión, captura o pendiente desconocido. |
 | 409 | `CONFLICT`, `CAPTURE_ACTIVE`, `CAPTURE_NOT_READY` o `AUDIO_MISSING`: transición incompatible o solicitud idempotente con parámetros distintos. |
-| 500 | `INTERNAL_ERROR` o `AUDIO_DELETE_FAILED`: error local inesperado o fallo al borrar audio por petición manual. |
+| 500 | `INTERNAL_ERROR` o `AUDIO_DELETE_FAILED`: error local inesperado o fallo al borrar audio tras el procesamiento. |
 | 503 | `OPENAI_NOT_CONFIGURED`: falta la clave antes de aceptar el procesamiento. |
 
 Los errores que ocurren después de aceptar el trabajo no cambian la respuesta HTTP original 202. La captura pasa a `failed`; `GET /api/captures/{captureId}` devuelve HTTP 200 e incluye `failureCode`. Los códigos de proveedor y validación asíncronos están enumerados en la sección 7.
@@ -301,7 +317,7 @@ Cuando falla el procesamiento de una captura, la respuesta no debe borrar el aud
 Sin imponer estructura de carpetas, se recomienda separar estas responsabilidades:
 
 - **Handlers Hono:** traducen HTTP a casos de uso y serializan respuestas; no contienen lógica de captura, IA ni SQL.
-- **Casos de uso:** iniciar y detener captura, crear o reintentar una reunión desde una captura, listar y eliminar capturas fallidas, consultar, editar y eliminar reuniones, y editar pendientes.
+- **Casos de uso:** iniciar, detener o cancelar captura, crear o reintentar una reunión desde una captura, listar y eliminar capturas fallidas, consultar, editar y eliminar reuniones, y editar pendientes.
 - **Puertos:** captura local, transcripción, generación de notas y repositorios SQL.
 - **Adaptadores:** componentes nativos de macOS y Windows, OpenAI y Drizzle/SQLite. Los casos de uso dependen de interfaces y no directamente de adaptadores.
 - **IA y validación:** usar el Vercel AI SDK (ai) y Zod, según el stack aprobado. La integración concreta para transcripción de audio con OpenAI debe confirmarse al implementar; no se presupone una dependencia adicional.
@@ -321,12 +337,13 @@ La cuenta de OpenAI usará sus controles vigentes. Borrar una copia local no eli
 
 ## 7. Códigos estables de fallo de captura
 
-Cuando una solicitud asíncrona ya fue aceptada, el resultado de procesamiento se consulta en Capture. Si termina en `failed`, `failureCode` será uno de estos valores sanitizados:
+Los códigos sanitizados que el API expone en `failureCode` son:
 
 - `CAPTURE_UNAVAILABLE`, `CAPTURE_FAILED`, `CAPTURE_INTERRUPTED`: el helper no pudo iniciar o confirmar una captura completa.
 - `AUDIO_INVALID`, `AUDIO_MISSING`: el WAV no cumple el formato esperado o ya no está disponible.
 - `OPENAI_UNAVAILABLE`, `OPENAI_REJECTED`, `TRANSCRIPTION_INVALID`, `SUMMARY_INVALID`: falló la dependencia o la validación de su resultado.
 - `AUDIO_CLEANUP_FAILED`: las notas estaban listas, pero no se pudo borrar el WAV; se descarta el staging, la captura queda fallida y el audio se conserva.
+- `CANCEL_CLEANUP_FAILED`: no se pudo borrar el WAV parcial después de aceptar la cancelación; la captura pasa a `failed`, se conserva para eliminación manual y no permite iniciar procesamiento.
 - `PROCESSING_FAILED`: error local no clasificado durante el procesamiento.
 
 Los códigos no incluyen mensajes del proveedor, rutas, audio, transcripción ni datos de la reunión. `GET /api/captures/{captureId}` incluye `failureCode` y `failedAt` para una captura fallida.

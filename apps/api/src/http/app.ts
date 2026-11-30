@@ -75,6 +75,11 @@ export function createApp(service: MeetingNotesService) {
     if (!captureId.success) throw errors.notFound('La captura')
     return context.json(await service.stopCapture(captureId.data))
   })
+  app.post('/api/captures/:captureId/cancel', async (context) => {
+    const captureId = captureIdSchema.safeParse(context.req.param('captureId'))
+    if (!captureId.success) throw errors.notFound('La captura')
+    return context.json(await service.cancelCapture(captureId.data), 202)
+  })
   app.get('/api/captures', async (context) => {
     const status = context.req.query('status')
     if (status !== 'failed') throw errors.invalidRequest()

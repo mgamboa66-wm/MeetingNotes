@@ -28,7 +28,7 @@ export const failedCaptureSchema = z.object({
   failureCode: z.enum([
     'CAPTURE_UNAVAILABLE', 'CAPTURE_FAILED', 'CAPTURE_INTERRUPTED', 'AUDIO_INVALID', 'AUDIO_MISSING',
     'OPENAI_UNAVAILABLE', 'OPENAI_REJECTED', 'TRANSCRIPTION_INVALID', 'SUMMARY_INVALID',
-    'AUDIO_CLEANUP_FAILED', 'PROCESSING_FAILED',
+    'AUDIO_CLEANUP_FAILED', 'CANCEL_CLEANUP_FAILED', 'PROCESSING_FAILED',
   ]),
 }).strict()
 
@@ -38,11 +38,13 @@ export const captureStateSchema = z.object({
   startedAt: isoTimestamp,
   updatedAt: isoTimestamp,
   level: z.number().min(0).max(1).optional(),
+  cancelRequested: z.literal(true).optional(),
   meetingId: z.string().optional(),
   completedAt: isoTimestamp.optional(),
   failedAt: isoTimestamp.optional(),
   failureCode: failedCaptureSchema.shape.failureCode.optional(),
 }).strict().superRefine((value, context) => {
+  if (value.cancelRequested && value.status !== 'stopping') context.addIssue({ code: 'custom', message: 'cancelRequested requiere stopping' })
   if (value.status === 'completed' && !value.meetingId) context.addIssue({ code: 'custom', message: 'completed capture requires meetingId' })
   if (value.status === 'failed' && (!value.failedAt || !value.failureCode)) context.addIssue({ code: 'custom', message: 'failed capture requires failure metadata' })
   if (value.status === 'ready' && !value.completedAt) context.addIssue({ code: 'custom', message: 'ready capture requires completedAt' })

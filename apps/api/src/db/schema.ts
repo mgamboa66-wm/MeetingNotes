@@ -15,6 +15,7 @@ export const captures = sqliteTable('captures', {
   failureCode: text('failure_code'),
   outputLanguage: text('output_language'),
   requestedTitle: text('requested_title'),
+  cancelRequestedAt: integer('cancel_requested_at'),
 }, (table) => [
   check('captures_status_check', sql`${table.status} IN ('starting', 'capturing', 'stopping', 'ready', 'transcribing', 'summarizing', 'completed', 'failed')`),
   check('captures_language_check', sql`${table.outputLanguage} IS NULL OR ${table.outputLanguage} IN ('es', 'en')`),
@@ -56,6 +57,7 @@ export interface CaptureRow {
   id: string
   status: CaptureStatus
   audioFilename: string | null
+  cancelRequestedAt: number | null
   startedAt: number
   updatedAt: number
   completedAt: number | null

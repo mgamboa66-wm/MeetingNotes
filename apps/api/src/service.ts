@@ -56,6 +56,17 @@ export class MeetingNotesService {
     const now = Date.now()
     const interrupted = this.repository.listCapturesByStatuses(['starting', 'capturing', 'stopping'])
     for (const capture of interrupted) {
+      if (capture.status === 'stopping' && capture.cancelRequestedAt !== null) {
+        const removed = await this.removeCaptureAudio(capture.audioFilename)
+        if (removed) {
+          this.repository.deleteCapture(capture.id)
+        } else {
+          this.repository.updateCapture(capture.id, {
+            status: 'failed', cancelRequestedAt: null, failedAt: now, updatedAt: now, failureCode: 'CANCEL_CLEANUP_FAILED',
+          })
+        }
+        continue
+      }
       await this.removeCaptureAudio(capture.audioFilename)
       this.repository.updateCapture(capture.id, {
         status: 'failed', audioFilename: null, failedAt: now, updatedAt: now, failureCode: 'CAPTURE_INTERRUPTED',
@@ -88,7 +99,7 @@ export class MeetingNotesService {
     }
 
     for (const capture of this.repository.listCapturesByStatuses(['failed'])) {
-      if (capture.audioFilename && !(await fileExists(this.audioPath(capture.audioFilename)))) {
+      if (capture.failureCode !== 'CANCEL_CLEANUP_FAILED' && capture.audioFilename && !(await fileExists(this.audioPath(capture.audioFilename)))) {
         this.repository.updateCapture(capture.id, {
           audioFilename: null, failureCode: 'AUDIO_MISSING', updatedAt: now,
         })
@@ -128,7 +139,10 @@ export class MeetingNotesService {
     if (capture.status !== 'starting' && capture.status !== 'capturing') {
       throw new AppError(409, 'CAPTURE_NOT_READY', 'La captura no se puede detener en su estado actual.')
     }
-    this.repository.updateCapture(captureId, { status: 'stopping', updatedAt: Date.now() })
+    const claimed = this.repository.compareAndSetCapture(captureId, ['starting', 'capturing'], {
+      status: 'stopping', cancelRequestedAt: null, failureCode: null, updatedAt: Date.now(),
+    })
+    if (!claimed) throw new AppError(409, 'CAPTURE_NOT_READY', 'La captura cambió mientras se detenía.')
     if (this.activeCaptureId !== captureId) {
       await this.markCaptureFailure(captureId, 'CAPTURE_INTERRUPTED', true)
     } else {
@@ -139,10 +153,50 @@ export class MeetingNotesService {
     return this.captureDto(this.requireCapture(captureId))
   }
 
+  async cancelCapture(captureId: string) {
+    const capture = this.requireCapture(captureId)
+    if (capture.status === 'stopping' && capture.cancelRequestedAt === null) {
+      throw new AppError(409, 'CAPTURE_NOT_READY', 'La captura ya se está deteniendo.')
+    }
+    if (capture.status !== 'starting' && capture.status !== 'capturing' && !(capture.status === 'stopping' && capture.cancelRequestedAt !== null)) {
+      throw new AppError(409, 'CAPTURE_NOT_READY', 'La captura no se puede cancelar en su estado actual.')
+    }
+
+    if (capture.status !== 'stopping') {
+      const claimed = this.repository.compareAndSetCapture(captureId, ['starting', 'capturing'], {
+        status: 'stopping', cancelRequestedAt: Date.now(), failureCode: null, updatedAt: Date.now(),
+      })
+      if (!claimed) throw new AppError(409, 'CAPTURE_NOT_READY', 'La captura cambió mientras se cancelaba.')
+    }
+
+    const stopping = this.requireCapture(captureId)
+    const accepted = captureStateSchema.parse(this.captureDto(stopping))
+
+    if (this.activeCaptureId === captureId) {
+      void this.nativeCapture.cancel()
+        .catch(() => undefined)
+        .then(async () => {
+          const remaining = this.repository.findCapture(captureId)
+          if (remaining?.status === 'stopping' && remaining.cancelRequestedAt !== null) {
+            await this.finishCancellation(captureId, remaining.audioFilename)
+          }
+        })
+        .catch(() => undefined)
+    } else {
+      void this.finishCancellation(captureId, stopping.audioFilename).catch(() => undefined)
+    }
+
+    return accepted
+  }
+
   async shutdown() {
     const captureId = this.activeCaptureId
     if (!captureId) return
     const capture = this.repository.findCapture(captureId)
+    if (capture?.status === 'stopping' && capture.cancelRequestedAt !== null) {
+      try { await this.nativeCapture.cancel() } catch { /* Startup recovery completes or retains cancellation cleanup. */ }
+      return
+    }
     if (!capture || (capture.status !== 'starting' && capture.status !== 'capturing')) return
     this.repository.updateCapture(captureId, { status: 'stopping', updatedAt: Date.now() })
     try { await this.nativeCapture.stop() } catch { await this.markCaptureFailure(captureId, 'CAPTURE_INTERRUPTED', true) }
@@ -187,7 +241,7 @@ export class MeetingNotesService {
       for (const capture of batch) {
         const failedAt = capture.failedAt ?? capture.updatedAt
         scanCursor = { timestamp: failedAt, id: capture.id }
-        if (capture.audioFilename && await fileExists(this.audioPath(capture.audioFilename))) visible.push(capture)
+        if (capture.audioFilename && (capture.failureCode === 'CANCEL_CLEANUP_FAILED' || await fileExists(this.audioPath(capture.audioFilename)))) visible.push(capture)
         else if (capture.audioFilename) this.repository.updateCapture(capture.id, { audioFilename: null, failureCode: 'AUDIO_MISSING' })
         if (visible.length > limit) break
       }
@@ -238,6 +292,9 @@ export class MeetingNotesService {
 
     if (capture.status === 'starting' || capture.status === 'capturing' || capture.status === 'stopping') {
       throw new AppError(409, 'CAPTURE_NOT_READY', 'La captura todavía no está lista para procesar.')
+    }
+    if (capture.failureCode === 'CANCEL_CLEANUP_FAILED') {
+      throw new AppError(409, 'CAPTURE_NOT_READY', 'El audio parcial no se puede procesar. Elimínalo desde Capturas fallidas.')
     }
     if (capture.status !== 'ready' && capture.status !== 'failed') {
       throw new AppError(409, 'CAPTURE_NOT_READY', 'La captura no está lista para procesar.')
@@ -383,6 +440,7 @@ export class MeetingNotesService {
   private async onHelperEvent(captureId: string, event: import('./captures/events').HelperEvent) {
     const capture = this.repository.findCapture(captureId)
     if (!capture || capture.status === 'failed') return
+    if (capture.status === 'stopping' && capture.cancelRequestedAt !== null && event.type !== 'ready') return
     const now = Date.now()
     if (event.type === 'ready') {
       this.repository.updateCapture(captureId, {
@@ -399,6 +457,15 @@ export class MeetingNotesService {
     const capture = this.repository.findCapture(captureId)
     if (!capture || capture.status === 'failed') {
       if (session.fileName) await this.removeCaptureAudio(session.fileName)
+      if (this.activeCaptureId === captureId) this.activeCaptureId = null
+      return
+    }
+    if (capture.status === 'stopping' && capture.cancelRequestedAt !== null) {
+      if (exitCode === 0 && !session.protocolError && session.cancelled) {
+        this.repository.deleteCapture(captureId)
+      } else {
+        await this.finishCancellation(captureId, session.fileName ?? capture.audioFilename)
+      }
       if (this.activeCaptureId === captureId) this.activeCaptureId = null
       return
     }
@@ -422,13 +489,31 @@ export class MeetingNotesService {
     if (removeAudio) await this.removeCaptureAudio(capture.audioFilename)
     const now = Date.now()
     this.repository.updateCapture(captureId, {
-      status: 'failed', audioFilename: null, failedAt: now, updatedAt: now, failureCode: code,
+      status: 'failed', audioFilename: null, cancelRequestedAt: null, failedAt: now, updatedAt: now, failureCode: code,
     })
   }
 
   private async removeCaptureAudio(fileName: string | null) {
-    if (!fileName || !failedAudioFilename.test(fileName)) return
-    try { await rm(this.audioPath(fileName), { force: true }) } catch { /* Best-effort cleanup; startup removes orphan WAVs. */ }
+    if (!fileName || !failedAudioFilename.test(fileName)) return true
+    try {
+      await rm(this.audioPath(fileName))
+      return true
+    } catch (error) {
+      return isMissingFile(error)
+    }
+  }
+
+  private async finishCancellation(captureId: string, fileName: string | null) {
+    const removed = await this.removeCaptureAudio(fileName)
+    if (removed) {
+      this.repository.deleteCapture(captureId)
+      return
+    }
+    const current = this.repository.findCapture(captureId)
+    if (!current) return
+    this.repository.updateCapture(captureId, {
+      status: 'failed', audioFilename: fileName, cancelRequestedAt: null, failedAt: Date.now(), updatedAt: Date.now(), failureCode: 'CANCEL_CLEANUP_FAILED',
+    })
   }
 
   private async removeOrphanAudio() {
@@ -464,6 +549,7 @@ export class MeetingNotesService {
     if (capture.status === 'starting' || capture.status === 'capturing' || capture.status === 'stopping') {
       if (capture.status === 'capturing' && this.activeCaptureId === capture.id) response.level = this.nativeCapture.level() ?? 0
     }
+    if (capture.status === 'stopping' && capture.cancelRequestedAt !== null) response.cancelRequested = true
     if (capture.status === 'ready') response.completedAt = isoTime(capture.updatedAt)
     if (capture.status === 'completed' && meeting) response.meetingId = meeting.id
     if (capture.status === 'failed') {

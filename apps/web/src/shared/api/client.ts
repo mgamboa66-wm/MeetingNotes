@@ -17,6 +17,7 @@ async function readResponse(response: Response): Promise<unknown> {
   try {
     return await response.json()
   } catch {
+    console.error('La API respondió con un cuerpo que no es JSON.', { status: response.status })
     throw new ApiError(response.status, 'INVALID_RESPONSE')
   }
 }
@@ -50,7 +51,13 @@ export async function requestJson<T>(
   }
 
   const parsed = schema.safeParse(body)
-  if (!parsed.success) throw new ApiError(response.status, 'INVALID_RESPONSE')
+  if (!parsed.success) {
+    console.error('La respuesta de la API no coincide con el contrato esperado.', {
+      status: response.status,
+      issues: parsed.error.issues.map((issue) => ({ path: issue.path.join('.'), code: issue.code })),
+    })
+    throw new ApiError(response.status, 'INVALID_RESPONSE')
+  }
   return parsed.data
 }
 
@@ -95,6 +102,7 @@ export function describeApiError(error: unknown): string {
     AUDIO_INVALID: 'El audio capturado no se pudo validar.',
     AUDIO_DELETE_FAILED: 'No se pudo eliminar el audio local. Puedes volver a intentarlo.',
     AUDIO_CLEANUP_FAILED: 'No se pudo completar el procesamiento. El audio queda disponible para reintentar.',
+    CANCEL_CLEANUP_FAILED: 'No se pudo descartar el audio parcial. La captura quedó disponible en Capturas fallidas para eliminarla.',
     OPENAI_NOT_CONFIGURED: 'Falta configurar OpenAI en la API local.',
     OPENAI_UNAVAILABLE: 'OpenAI no está disponible. El audio fallido queda para reintentar.',
     OPENAI_REJECTED: 'OpenAI no pudo procesar esta captura. El audio fallido queda para reintentar.',
@@ -102,7 +110,7 @@ export function describeApiError(error: unknown): string {
     SUMMARY_INVALID: 'No se pudo validar el resumen generado.',
     PROCESSING_FAILED: 'Falló el procesamiento. El audio queda disponible para reintentar.',
     INTERNAL_ERROR: 'Ocurrió un error local inesperado. Actualiza la vista e inténtalo de nuevo.',
-    INVALID_RESPONSE: 'La API devolvió una respuesta inesperada.',
+    INVALID_RESPONSE: 'La API no devolvió una respuesta válida. Comprueba que siga activa y vuelve a consultar el estado antes de continuar.',
     REQUEST_FAILED: 'La solicitud no se pudo completar. Actualiza la vista e inténtalo de nuevo.',
   }
   return messages[code] ?? messages.REQUEST_FAILED

@@ -42,6 +42,7 @@ export const failureCodeSchema = z.enum([
   'TRANSCRIPTION_INVALID',
   'SUMMARY_INVALID',
   'AUDIO_CLEANUP_FAILED',
+  'CANCEL_CLEANUP_FAILED',
   'PROCESSING_FAILED',
 ])
 
@@ -73,11 +74,15 @@ export const captureStateSchema = z.object({
   startedAt: timestampSchema,
   updatedAt: timestampSchema,
   level: z.number().min(0).max(1).optional(),
+  cancelRequested: z.literal(true).optional(),
   meetingId: z.string().optional(),
   completedAt: timestampSchema.optional(),
   failedAt: timestampSchema.optional(),
   failureCode: failureCodeSchema.optional(),
 }).strict().superRefine((capture, context) => {
+  if (capture.cancelRequested && capture.status !== 'stopping') {
+    context.addIssue({ code: 'custom', message: 'cancelRequested requiere stopping' })
+  }
   if (capture.status === 'completed' && !capture.meetingId) {
     context.addIssue({ code: 'custom', message: 'completed requiere meetingId' })
   }

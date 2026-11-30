@@ -6,6 +6,7 @@ export interface NativeCaptureSession {
   fileName: string | null
   level: number
   confirmedFileName: string | null
+  cancelled: boolean
   protocolError: boolean
 }
 
@@ -13,7 +14,7 @@ type OnEvent = (event: HelperEvent) => Promise<void> | void
 type OnExit = (session: NativeCaptureSession, exitCode: number) => Promise<void> | void
 
 export class NativeCapture {
-  private active: { session: NativeCaptureSession; child: ReturnType<typeof Bun.spawn>; reader: Promise<void>; finished: Promise<void> } | null = null
+  private active: { session: NativeCaptureSession; child: ReturnType<typeof Bun.spawn>; reader: Promise<void>; finished: Promise<void>; command: 'stop' | 'cancel' | null } | null = null
 
   async start(directory: string, onEvent: OnEvent, onExit: OnExit): Promise<NativeCaptureSession> {
     if (this.active) throw new Error('CAPTURE_ALREADY_ACTIVE')
@@ -23,6 +24,7 @@ export class NativeCapture {
       fileName: null,
       level: 0,
       confirmedFileName: null,
+      cancelled: false,
       protocolError: false,
     }
 
@@ -40,7 +42,7 @@ export class NativeCapture {
       }
     })
     void reader.catch(() => child.kill())
-    this.active = { session, child, reader, finished }
+    this.active = { session, child, reader, finished, command: null }
     void finished.catch(() => undefined)
     return session
   }
@@ -50,13 +52,27 @@ export class NativeCapture {
   }
 
   async stop(): Promise<void> {
+    await this.sendCommand('stop')
+  }
+
+  async cancel(): Promise<void> {
+    await this.sendCommand('cancel')
+  }
+
+  private async sendCommand(command: 'stop' | 'cancel'): Promise<void> {
     const active = this.active
     if (!active) return
     const input = active.child.stdin
-    if (input && typeof input !== 'number' && active.child.exitCode === null) {
-      input.write('stop\n')
-      input.flush()
-      await active.child.exited
+    if (active.command === null && input && typeof input !== 'number' && active.child.exitCode === null) {
+      active.command = command
+      try {
+        input.write(`${command}\n`)
+        input.flush()
+      } catch (error) {
+        active.child.kill()
+        await active.finished
+        throw error
+      }
     }
     await active.finished
   }
@@ -100,6 +116,7 @@ export class NativeCapture {
           if (event.data.type === 'ready') session.fileName = event.data.fileName
           if (event.data.type === 'meter') session.level = event.data.rms
           if (event.data.type === 'stopped') session.confirmedFileName = event.data.fileName
+          if (event.data.type === 'cancelled') session.cancelled = true
           await onEvent(event.data)
         }
       }

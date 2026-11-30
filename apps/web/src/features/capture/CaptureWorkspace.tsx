@@ -3,7 +3,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { ApiError, describeApiError } from '../../shared/api/client'
 import { queryKeys } from '../../shared/api/queryKeys'
 import type { CaptureState, MeetingDetails, OutputLanguage } from '../../shared/api/schemas'
-import { getCapture, processCapture, startCapture, stopCapture } from './api'
+import { cancelCapture as cancelCaptureRequest, getCapture, processCapture, startCapture, stopCapture } from './api'
 import { CapturePanel } from './CapturePanel'
 import { FailedCapturesPanel } from './FailedCapturesPanel'
 
@@ -34,6 +34,7 @@ export function CaptureWorkspace({ onNotify, onMeetingCompleted }: CaptureWorksp
   const [title, setTitle] = useState('')
   const [language, setLanguage] = useState<OutputLanguage>('es')
   const [operationError, setOperationError] = useState<string | null>(null)
+  const [cancelRequestedCaptureId, setCancelRequestedCaptureId] = useState<string | null>(null)
 
   function rememberCapture(captureId: string | null) {
     setActiveCaptureId(captureId)
@@ -65,6 +66,7 @@ export function CaptureWorkspace({ onNotify, onMeetingCompleted }: CaptureWorksp
 
   const startMutation = useMutation({ mutationFn: startCapture })
   const stopMutation = useMutation({ mutationFn: stopCapture })
+  const cancelMutation = useMutation({ mutationFn: cancelCaptureRequest })
   const processMutation = useMutation({ mutationFn: processCapture })
   const capture = captureQuery.data
   const captureIsBusy = capture ? activelyPolling.has(capture.status) || processingStatuses.has(capture.status) || capture.status === 'ready' : false
@@ -72,11 +74,13 @@ export function CaptureWorkspace({ onNotify, onMeetingCompleted }: CaptureWorksp
   useEffect(() => {
     if (capture?.status === 'failed' && capture.captureId === activeCaptureId) {
       rememberCapture(null)
+      setCancelRequestedCaptureId(null)
       setOperationError(failureMessage(capture))
       void queryClient.invalidateQueries({ queryKey: queryKeys.failedCaptures })
     }
     if (capture?.status === 'completed' && capture.captureId === activeCaptureId) {
       rememberCapture(null)
+      setCancelRequestedCaptureId(null)
       if (capture.meetingId) {
         void queryClient.invalidateQueries({ queryKey: queryKeys.meetings })
         onMeetingCompleted(capture.meetingId)
@@ -86,13 +90,28 @@ export function CaptureWorkspace({ onNotify, onMeetingCompleted }: CaptureWorksp
 
   useEffect(() => {
     if (captureQuery.error instanceof ApiError && captureQuery.error.code === 'NOT_FOUND' && activeCaptureId) {
+      const cancelWasRequested = cancelRequestedCaptureId === activeCaptureId
+        || (captureQuery.data?.captureId === activeCaptureId && captureQuery.data.cancelRequested === true)
       rememberCapture(null)
-      setOperationError('La captura ya no está disponible. Inicia una nueva.')
+      setCancelRequestedCaptureId(null)
+      if (cancelWasRequested) {
+        setOperationError(null)
+        onNotify('Grabación cancelada.')
+      } else {
+        setOperationError('La captura ya no está disponible. Inicia una nueva.')
+      }
     }
-  }, [activeCaptureId, captureQuery.error])
+  }, [activeCaptureId, cancelRequestedCaptureId, captureQuery.data, captureQuery.error, onNotify])
+
+  useEffect(() => {
+    if (capture && capture.status !== 'stopping' && capture.status !== 'capturing' && cancelRequestedCaptureId === capture.captureId) {
+      setCancelRequestedCaptureId(null)
+    }
+  }, [cancelRequestedCaptureId, capture])
 
   async function beginCapture() {
     setOperationError(null)
+    setCancelRequestedCaptureId(null)
     if (capture?.status === 'failed' || capture?.status === 'completed') rememberCapture(null)
     try {
       const started = await startMutation.mutateAsync()
@@ -118,6 +137,23 @@ export function CaptureWorkspace({ onNotify, onMeetingCompleted }: CaptureWorksp
     } catch (error) {
       setOperationError(describeApiError(error))
       await captureQuery.refetch()
+    }
+  }
+
+  async function discardCapture() {
+    if (!capture) return
+    const isNewCancellation = capture.status === 'capturing'
+    const canRetryCancellation = capture.status === 'stopping'
+      && (capture.cancelRequested === true || cancelRequestedCaptureId === capture.captureId)
+    if (!isNewCancellation && !canRetryCancellation) return
+    setOperationError(null)
+    setCancelRequestedCaptureId(capture.captureId)
+    try {
+      const accepted = await cancelMutation.mutateAsync(capture.captureId)
+      queryClient.setQueryData(queryKeys.capture(capture.captureId), accepted)
+    } catch (error) {
+      setOperationError(describeApiError(error))
+      await Promise.all([captureQuery.refetch(), queryClient.invalidateQueries({ queryKey: queryKeys.failedCaptures })])
     }
   }
 
@@ -159,11 +195,14 @@ export function CaptureWorkspace({ onNotify, onMeetingCompleted }: CaptureWorksp
         operationError={operationError ?? (captureQuery.error ? describeApiError(captureQuery.error) : null)}
         isStarting={startMutation.isPending || (activeCaptureId !== null && captureQuery.isPending)}
         isStopping={stopMutation.isPending}
+        isCancelling={cancelMutation.isPending}
+        isCancelRequested={capture?.cancelRequested === true || cancelRequestedCaptureId === capture?.captureId}
         isProcessing={processMutation.isPending}
         onTitleChange={setTitle}
         onLanguageChange={setLanguage}
         onStart={() => void beginCapture()}
         onStop={() => void finishCapture()}
+        onCancel={() => void discardCapture()}
         onProcess={() => void processReadyCapture()}
       />
       <FailedCapturesPanel

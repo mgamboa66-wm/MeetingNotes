@@ -12,10 +12,11 @@ El frontend trabaja con un **captureId** opaco. No construye rutas de archivos, 
 
 1. **Iniciar captura** — llamar a **POST /api/captures** y guardar el **captureId** devuelto. La respuesta incluye el estado actual; si es `failed`, mostrar el error y no intentar detenerla.
 2. **Mostrar estado o nivel** — consultar **GET /api/captures/{captureId}** hasta que pase a `capturing`; el nivel, si está presente, es un número entre 0 y 1. Si pasa a `failed`, mostrar el error.
-3. **Detener captura** — cuando el estado sea `capturing`, llamar a **POST /api/captures/{captureId}/stop**. La respuesta **ready** indica que el backend dejó el archivo combinado listo. El usuario ya eligió el título y el idioma antes de iniciar la captura.
-4. **Iniciar procesamiento** — después de recibir **ready**, llamar automáticamente a **POST /api/meetings** con **captureId**, **outputLanguage** y el **title** opcional. No enviar audio, transcripción, resumen ni pendientes. La API devuelve HTTP 202 con el `captureId` y estado. Si el inicio automático falla o se restaura una captura en `ready`, ofrecer una acción para continuar o reintentar el procesamiento.
-5. **Consultar progreso** — sondear **GET /api/captures/{captureId}** hasta `completed` o `failed`. En `completed`, usar el `meetingId` devuelto para cargar **GET /api/meetings/{meetingId}** y actualizar historial/caché.
-6. **Recuperar fallos** — al abrir la aplicación, consultar **GET /api/captures?status=failed&limit=20&cursor=...**. Reintentar con un POST manual a **POST /api/meetings** usando el mismo `captureId`, o eliminar con **DELETE /api/captures/{captureId}**.
+3. **Cancelar captura** — mientras el estado sea `capturing`, llamar a **POST /api/captures/{captureId}/cancel**. La API registra la intención y responde HTTP 202 con `status: 'stopping'` y `cancelRequested: true` mientras descarta el audio en segundo plano; nunca inicia el procesamiento. Consultar **GET /api/captures/{captureId}** hasta recibir 404 (cancelación completada) o `failed` con `CANCEL_CLEANUP_FAILED` (audio disponible solo para eliminación manual).
+4. **Detener captura** — cuando el estado sea `capturing`, llamar a **POST /api/captures/{captureId}/stop**. La respuesta **ready** indica que el backend dejó el archivo combinado listo. El usuario ya eligió el título y el idioma antes de iniciar la captura.
+5. **Iniciar procesamiento** — después de recibir **ready**, llamar automáticamente a **POST /api/meetings** con **captureId**, **outputLanguage** y el **title** opcional. No enviar audio, transcripción, resumen ni pendientes. La API devuelve HTTP 202 con el `captureId` y estado. Si el inicio automático falla o se restaura una captura en `ready`, ofrecer una acción para continuar o reintentar el procesamiento.
+6. **Consultar progreso** — sondear **GET /api/captures/{captureId}** hasta `completed` o `failed`. En `completed`, usar el `meetingId` devuelto para cargar **GET /api/meetings/{meetingId}** y actualizar historial/caché.
+7. **Recuperar fallos** — al abrir la aplicación, consultar **GET /api/captures?status=failed&limit=20&cursor=...**. Reintentar con un POST manual a **POST /api/meetings** cuando la captura permita reintento, o eliminar con **DELETE /api/captures/{captureId}**.
 
 No hay un recurso Operation separado: el `captureId` permite consultar el trabajo durable. Un POST repetido durante el procesamiento devuelve el estado actual; tras completar devuelve la reunión existente, sin duplicarla. Si falla el procesamiento, el backend descarta la transcripción y conserva el audio. El sondeo usa backoff en el cliente según la implementación; el servidor no configura reintentos automáticos.
 
@@ -45,6 +46,7 @@ No hay un recurso Operation separado: el `captureId` permite consultar el trabaj
       status: CaptureStatus;
       startedAt: string;
       level?: number; // 0..1
+      cancelRequested?: true; // presente mientras status === 'stopping' por una cancelación
       updatedAt: string;
       meetingId?: string; // presente cuando status === 'completed'
       completedAt?: string;
@@ -108,7 +110,7 @@ Las tareas deben representar compromisos explícitos. No inventar tareas, respon
       nextCursor: string | null;
     };
 
-La lista usa `limit=20` por defecto y cursor opaco. Nunca incluye audio, transcripción, ruta local ni mensaje interno del proveedor. Para reintentar, enviar un POST manual a **POST /api/meetings** con el mismo **captureId**; para eliminar el archivo local, llamar a **DELETE /api/captures/{captureId}**.
+La lista usa `limit=20` por defecto y cursor opaco. Nunca incluye audio, transcripción, ruta local ni mensaje interno del proveedor. Para reintentar, enviar un POST manual a **POST /api/meetings** con el mismo **captureId**, salvo las capturas con `CANCEL_CLEANUP_FAILED`; estas solo pueden eliminarse con **DELETE /api/captures/{captureId}**.
 
 ## Consultas y edición de reuniones
 
@@ -140,6 +142,7 @@ Interpretación sugerida:
 - **409:** parámetros incompatibles o captura en estado que no permite la acción; refrescar estado antes de actuar.
 - **503:** falta la configuración de OpenAI antes de iniciar. Si un trabajo ya aceptado falla, el HTTP original sigue siendo 202 y el sondeo devuelve `status: 'failed'` con un `failureCode`; refrescar la cola para ofrecer reintentar o eliminar el audio.
 - **500:** error local inesperado; consultar el historial y la cola de fallidas antes de volver a enviar para reducir el riesgo de duplicar una reunión.
+- **`failed` con `CANCEL_CLEANUP_FAILED`:** no se pudo borrar el audio parcial después de aceptar la cancelación; conservar la fila y ofrecer eliminación desde Capturas fallidas, sin reintentar el procesamiento.
 
 El cliente debe basarse en códigos estables, no en texto libre. No mostrar errores internos, rutas, claves, prompts ni detalles que expongan datos de la reunión.
 
@@ -149,7 +152,7 @@ El cliente debe basarse en códigos estables, no en texto libre. No mostrar erro
 - Deshabilitar acciones duplicadas mientras captura o procesa. El backend debe permitir un nuevo intento con el mismo **captureId** tras un fallo.
 - Detener el sondeo al llegar a `completed` o `failed`; en `completed`, consultar la reunión usando `meetingId`.
 - La API acepta solo los orígenes `http://127.0.0.1:5173` y `http://localhost:5173`; rechaza origen ausente o diferente. El frontend usa el proxy local de Vite para `/api`.
-- El resultado estructurado puede quedar temporalmente en SQLite, no visible por API, mientras se elimina el WAV. Nunca se conserva la transcripción. Si el borrado falla, el backend marca la captura como `failed` y mantiene el audio reintentable.
+- El resultado estructurado puede quedar temporalmente en SQLite, no visible por API, mientras se elimina el WAV. Nunca se conserva la transcripción. Si el borrado posterior al procesamiento falla, el audio permanece reintentable. Si falla el borrado al cancelar una captura, el audio permanece disponible únicamente para eliminación manual y no puede procesarse.
 - No escribir audio, transcripciones, claves de proveedor ni respuestas sensibles en logs del navegador.
 - Mostrar el diálogo de recordatorio antes de iniciar cada captura. La confirmación no comprueba por sí misma el consentimiento de participantes.
 - No hay cuentas, login ni sincronización en v1. El historial es local a cada computadora.
@@ -157,4 +160,4 @@ El cliente debe basarse en códigos estables, no en texto libre. No mostrar erro
 
 ## Implementación actual del cliente
 
-La SPA implementa sondeo con TanStack Query: cada 1 s mientras captura, cada 1,2 s durante los estados `starting`/`stopping` y con backoff de 1,8 a 7,2 s durante transcripción o generación de notas. Los errores temporales de consulta también usan backoff acotado. El sondeo se detiene en estados terminales y al quedar `ready`; las mutaciones invalidan o actualizan las consultas relacionadas. El contrato también fija los códigos de fallo, el orden y cursor del historial, el `202` con sondeo por `captureId`, la exclusión de `meetingDate`, la lista paginada de fallidas y la política de reintento manual.
+La SPA implementa sondeo con TanStack Query: cada 1 s mientras captura, cada 1,2 s durante los estados `starting`/`stopping` y con backoff de 1,8 a 7,2 s durante transcripción o generación de notas. Los errores temporales de consulta también usan backoff acotado. El sondeo se detiene en estados terminales y al quedar `ready`; las mutaciones invalidan o actualizan las consultas relacionadas. El medidor muestra un porcentaje visual derivado del RMS combinado que entrega el API (normalizado entre 0 y 1), usando una escala logarítmica entre −72 y −6 dBFS; esa escala no altera el audio. El contrato también fija los códigos de fallo, el orden y cursor del historial, el `202` con sondeo por `captureId`, la exclusión de `meetingDate`, la lista paginada de fallidas y la política de reintento manual.

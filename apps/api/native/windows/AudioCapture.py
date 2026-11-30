@@ -123,6 +123,7 @@ class CaptureSession:
             "microphone": threading.Event(),
         }
         self.stop_requested = threading.Event()
+        self.cancel_requested = threading.Event()
         self.capture_finished = threading.Event()
         self.mixer_wakeup = threading.Event()
         self.failure_event = threading.Event()
@@ -593,11 +594,21 @@ class CaptureSession:
         except OSError as error:
             return None, f"No se pudo comprobar el WAV guardado: {error}"
 
+    def cancel(self) -> None:
+        self._shutdown(remove_partial=False)
+        if self.recording_path is not None:
+            self.recording_path.unlink(missing_ok=True)
+
 
 def listen_for_stop(session: CaptureSession) -> None:
     try:
         for line in sys.stdin:
-            if line.strip().lower() == "stop":
+            command = line.strip().lower()
+            if command == "stop":
+                session.stop_requested.set()
+                return
+            if command == "cancel":
+                session.cancel_requested.set()
                 session.stop_requested.set()
                 return
     finally:
@@ -622,6 +633,15 @@ def main() -> int:
 
     while not session.stop_requested.wait(0.1):
         emit({"type": "meter", "rms": session.level()})
+
+    if session.cancel_requested.is_set():
+        try:
+            session.cancel()
+        except Exception as error:
+            emit_error(error)
+            return 1
+        emit({"type": "cancelled"})
+        return 0
 
     file_bytes, error = session.finish()
     if error or file_bytes is None:

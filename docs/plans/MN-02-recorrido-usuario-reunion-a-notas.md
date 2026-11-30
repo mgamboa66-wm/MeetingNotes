@@ -40,7 +40,7 @@
 ### Detalles técnicos que siguen abiertos
 
 1. ¿Qué mensaje y ruta de recuperación se usan si se deniega o revoca un permiso, o si solo una fuente de audio está disponible en macOS o Windows?
-2. ¿Qué ocurre con una captura interrumpida o un archivo parcial antes de iniciar el procesamiento? El alcance define el tratamiento de un fallo de procesamiento, pero no el de una interrupción de captura.
+2. ¿Qué ocurre con una captura interrumpida inesperadamente o un archivo parcial antes de iniciar el procesamiento? La cancelación explícita solicitada por la persona usuaria ya quedó definida: descartar el audio y no procesarlo; si falla el borrado, conservar la captura para eliminación manual. La recuperación ante una interrupción inesperada sigue abierta.
 3. ¿Cómo se recupera el flujo tras un cierre inesperado o timeout, y cómo se coordinan reintentos e idempotencia sin duplicar reuniones? ¿Qué ruta y protección local se usan para el audio fallido?
 4. ¿Qué campos, errores y estados definitivos expondrá la API? Las propuestas no cierran la paginación de capturas fallidas, códigos HTTP ni formato de errores.
 5. ¿Qué título se muestra inicialmente y cuándo se solicita o asigna? El título debe guardarse y puede editarse, pero su valor inicial no está definido.
@@ -71,7 +71,9 @@ El flujo de éxito y el de fallo siguen las reglas del alcance aprobado. Los det
 
 **Si faltan permisos o solo una fuente está disponible:** el estado y la ruta quedan pendientes de definición por plataforma. El alcance requiere combinar ambas fuentes; el mapa no aprueba captura parcial ni fija el mensaje o la recuperación.
 
-**Si la captura se interrumpe:** marcar el evento como interrupción de captura. El tratamiento del archivo parcial —recuperar, descartar o eliminar— sigue pendiente y no se deduce de la regla para fallos de procesamiento.
+**Si la persona cancela la captura:** confirmar la acción, detener el helper nativo, descartar el audio parcial y no iniciar el procesamiento. Si no se puede borrar, conservar la captura en la lista de fallidas para eliminación manual; no ofrecer reintentar ese audio parcial.
+
+**Si la captura se interrumpe inesperadamente:** marcar el evento como interrupción de captura. La recuperación del archivo parcial sigue pendiente y no se deduce de la regla para fallos de procesamiento ni de la cancelación explícita.
 
 **Si falla la transcripción o la generación de notas:** descartar la transcripción, conservar el audio local sin vencimiento automático y mostrar la captura en la lista de fallidas. La persona puede reintentar o eliminar el audio manualmente. La semántica técnica de reintentos e idempotencia sigue pendiente.
 

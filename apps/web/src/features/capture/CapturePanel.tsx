@@ -12,17 +12,43 @@ interface CapturePanelProps {
   operationError: string | null
   isStarting: boolean
   isStopping: boolean
+  isCancelling: boolean
+  isCancelRequested: boolean
   isProcessing: boolean
   onTitleChange: (value: string) => void
   onLanguageChange: (value: OutputLanguage) => void
   onStart: () => void
   onStop: () => void
+  onCancel: () => void
   onProcess: () => void
 }
 
 type ViewStatus = 'idle' | 'starting' | 'capturing' | 'stopping' | 'ready' | 'processing' | 'failed' | 'completed'
 
 const currentStatus = new Set(['starting', 'capturing', 'stopping', 'transcribing', 'summarizing'])
+const meterFloorDbfs = -72
+const meterCeilingDbfs = -6
+
+function getMeterReading(level: number | undefined) {
+  if (level === undefined) {
+    return { position: 0, value: 'Midiendo…', valueText: 'Midiendo el nivel de audio combinado' }
+  }
+
+  const amplitude = Math.min(1, Math.max(0, level))
+  if (amplitude === 0) {
+    return { position: 0, value: '0%', valueText: '0% de la escala del medidor' }
+  }
+
+  const dbfs = 20 * Math.log10(amplitude)
+  const normalizedPosition = (dbfs - meterFloorDbfs) / (meterCeilingDbfs - meterFloorDbfs)
+  const position = Math.round(Math.min(1, Math.max(0, normalizedPosition)) * 100)
+
+  return {
+    position,
+    value: `${position}%`,
+    valueText: `${position}% de la escala logarítmica del medidor`,
+  }
+}
 
 function formatDuration(startedAt: string, now: number) {
   const totalSeconds = Math.max(0, Math.floor((now - new Date(startedAt).getTime()) / 1000))
@@ -34,7 +60,8 @@ function formatDuration(startedAt: string, now: number) {
     : `${String(minutes).padStart(2, '0')}:${String(seconds).padStart(2, '0')}`
 }
 
-function statusPresentation(capture: CaptureState | undefined): { status: ViewStatus; label: string; title: string; detail: string; tone: 'neutral' | 'live' | 'warning' | 'success' } {
+function statusPresentation(capture: CaptureState | undefined, isCancelling: boolean): { status: ViewStatus; label: string; title: string; detail: string; tone: 'neutral' | 'live' | 'warning' | 'success' } {
+  if (isCancelling) return { status: 'stopping', label: 'Cancelando', title: 'Cancelando captura', detail: 'Se descartará el audio grabado.', tone: 'neutral' }
   if (!capture) return { status: 'idle', label: 'Lista', title: 'No hay una captura activa', detail: '', tone: 'neutral' }
   if (capture.status === 'starting') return { status: 'starting', label: 'Preparando', title: 'Preparando captura', detail: '', tone: 'neutral' }
   if (capture.status === 'capturing') return { status: 'capturing', label: 'Grabando', title: 'Captura en curso', detail: '', tone: 'live' }
@@ -53,26 +80,33 @@ export function CapturePanel({
   operationError,
   isStarting,
   isStopping,
+  isCancelling,
+  isCancelRequested,
   isProcessing,
   onTitleChange,
   onLanguageChange,
   onStart,
   onStop,
+  onCancel,
   onProcess,
 }: CapturePanelProps) {
   const [consentDialogOpen, setConsentDialogOpen] = useState(false)
+  const [cancelDialogOpen, setCancelDialogOpen] = useState(false)
   const [now, setNow] = useState(Date.now())
-  const view = statusPresentation(capture)
+  const cancelInProgress = isCancelling || isCancelRequested
+  const view = statusPresentation(capture, cancelInProgress)
   const isCapturing = capture?.status === 'capturing'
+  const isStoppingCapture = isStopping || capture?.status === 'stopping'
   const captureStartedAt = capture?.startedAt
   const busyStatus = capture ? currentStatus.has(capture.status) : false
   const canStart = !busyStatus && capture?.status !== 'ready'
-  const isBusy = isStarting || isStopping || isProcessing || busyStatus
-  const isCaptureActionDisabled = isCapturing ? isStopping : isBusy || !canStart
+  const isBusy = isStarting || isStopping || cancelInProgress || isProcessing || busyStatus
+  const isCaptureActionDisabled = isCapturing ? isStopping || cancelInProgress : isBusy || !canStart
   const showProcessingProgress = view.status === 'processing'
   const progressLabel = capture?.status === 'summarizing'
     ? 'Generando notas'
     : 'Transcribiendo audio'
+  const meterReading = getMeterReading(capture?.level)
 
   useEffect(() => {
     if (!isCapturing || !captureStartedAt) return
@@ -82,17 +116,19 @@ export function CapturePanel({
 
   const actionLabel = isStarting
     ? 'Conectando con captura…'
-    : isProcessing
-      ? 'Procesando…'
-      : isCapturing
-        ? 'Detener captura'
-        : capture?.status === 'starting'
-          ? 'Preparando captura'
-          : capture?.status === 'stopping'
-            ? 'Deteniendo captura'
-            : capture?.status === 'transcribing' || capture?.status === 'summarizing'
-              ? 'Procesando'
-              : 'Iniciar captura'
+    : cancelInProgress
+      ? 'Cancelando captura…'
+      : isProcessing
+        ? 'Procesando…'
+        : isCapturing
+          ? 'Detener captura'
+          : capture?.status === 'starting'
+            ? 'Preparando captura'
+            : capture?.status === 'stopping'
+              ? 'Deteniendo captura'
+              : capture?.status === 'transcribing' || capture?.status === 'summarizing'
+                ? 'Procesando'
+                : 'Iniciar captura'
 
   function requestCaptureAction() {
     if (isCapturing) {
@@ -153,15 +189,47 @@ export function CapturePanel({
               {isCapturing && capture
                 ? <span className="font-mono text-sm font-bold tabular-nums text-brand-strong" aria-label="Duración">{formatDuration(capture.startedAt, now)}</span>
                 : null}
-              <Button
-                variant={isCapturing ? 'danger' : 'primary'}
-                disabled={isCaptureActionDisabled}
-                onClick={requestCaptureAction}
-                className="w-full shrink-0 sm:w-auto"
-              >
-                <span className="h-2.5 w-2.5 rounded-full bg-current" aria-hidden="true" />
-                {isCapturing && isStopping ? 'Deteniendo…' : actionLabel}
-              </Button>
+              <div className="flex w-full shrink-0 flex-col gap-2 sm:w-auto sm:flex-row">
+                {isCapturing && !isCancelRequested ? (
+                  <Button
+                    variant="quiet"
+                    disabled={isStopping || isCancelling}
+                    onClick={() => setCancelDialogOpen(true)}
+                    className="w-full sm:w-auto"
+                  >
+                    Cancelar grabación
+                  </Button>
+                ) : null}
+                {isCapturing && isCancelRequested ? (
+                  <Button
+                    variant="quiet"
+                    disabled={isCancelling}
+                    onClick={onCancel}
+                    className="w-full sm:w-auto"
+                  >
+                    {isCancelling ? 'Cancelando…' : 'Reintentar cancelación'}
+                  </Button>
+                ) : null}
+                {capture?.status === 'stopping' && isCancelRequested ? (
+                  <Button
+                    variant="quiet"
+                    disabled={isCancelling}
+                    onClick={onCancel}
+                    className="w-full sm:w-auto"
+                  >
+                    {isCancelling ? 'Cancelando…' : 'Reintentar cancelación'}
+                  </Button>
+                ) : null}
+                <Button
+                  variant={isCapturing ? 'danger' : 'primary'}
+                  disabled={isCaptureActionDisabled}
+                  onClick={requestCaptureAction}
+                  className="w-full sm:w-auto"
+                >
+                  <span className={`h-2.5 w-2.5 bg-current ${isCapturing || isStoppingCapture ? 'rounded-none' : 'rounded-full'}`} aria-hidden="true" />
+                  {isCapturing && isStopping ? 'Deteniendo…' : actionLabel}
+                </Button>
+              </div>
             </div>
 
             {showProcessingProgress ? (
@@ -178,13 +246,13 @@ export function CapturePanel({
         ) : null}
 
         {isCapturing ? (
-          <div className="mt-4" aria-live="polite">
+          <div className="mt-4">
             <div className="flex items-center justify-between text-sm text-muted">
-              <span>Nivel de entrada</span>
-              <span>{capture?.level === undefined ? 'Midiendo…' : `${Math.round(capture.level * 100)}%`}</span>
+              <span>Nivel de audio combinado</span>
+              <span>{meterReading.value}</span>
             </div>
-            <div className="mt-1.5 h-2 overflow-hidden bg-surface-muted" role="meter" aria-label="Nivel de audio" aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round((capture?.level ?? 0) * 100)}>
-              <div className="h-full bg-brand transition-[width] duration-300" style={{ width: `${Math.round((capture?.level ?? 0) * 100)}%` }} />
+            <div className="mt-2 h-2 overflow-hidden bg-surface-muted" role="meter" aria-label="Nivel de audio combinado" aria-valuemin={0} aria-valuemax={100} aria-valuenow={meterReading.position} aria-valuetext={meterReading.valueText}>
+              <div className="h-full bg-brand transition-[width] duration-300" style={{ width: `${meterReading.position}%` }} />
             </div>
           </div>
         ) : null}
@@ -217,6 +285,26 @@ export function CapturePanel({
           <div className="mt-6 flex flex-col-reverse justify-end gap-2 sm:flex-row">
             <Button variant="quiet" onClick={() => setConsentDialogOpen(false)}>Cancelar</Button>
             <Button variant="primary" onClick={confirmConsent}>Confirmo que informé</Button>
+          </div>
+        </div>
+      </Dialog>
+
+      <Dialog open={cancelDialogOpen} labelledBy="cancel-capture-title" onClose={() => setCancelDialogOpen(false)}>
+        <div className="dialog-content">
+          <h2 id="cancel-capture-title" className="text-ink">¿Cancelar grabación?</h2>
+          <p className="mt-3 text-sm leading-6 text-muted">Se descartará el audio grabado hasta ahora y no se generarán notas.</p>
+          <div className="mt-6 flex flex-col-reverse justify-end gap-2 sm:flex-row">
+            <Button variant="quiet" disabled={cancelInProgress} onClick={() => setCancelDialogOpen(false)}>Volver</Button>
+            <Button
+              variant="destructive"
+              disabled={cancelInProgress}
+              onClick={() => {
+                setCancelDialogOpen(false)
+                onCancel()
+              }}
+            >
+              {cancelInProgress ? 'Cancelando…' : 'Descartar grabación'}
+            </Button>
           </div>
         </div>
       </Dialog>

@@ -30,6 +30,7 @@ function failureLabel(capture: FailedCapture) {
     TRANSCRIPTION_INVALID: 'No se pudo validar la transcripción',
     SUMMARY_INVALID: 'No se pudo validar el resumen',
     AUDIO_CLEANUP_FAILED: 'No se pudo completar la limpieza local',
+    CANCEL_CLEANUP_FAILED: 'No se pudo descartar la grabación',
     PROCESSING_FAILED: 'Falló el procesamiento',
   }
   return descriptions[capture.failureCode]
@@ -73,16 +74,21 @@ export function FailedCapturesPanel({ onRetry, canRetry, retryPending, onNotify 
           <article key={capture.captureId} className="flex flex-col gap-4 border-b border-line px-4 py-4 last:border-b-0 sm:flex-row sm:items-center">
             <div className="min-w-0 flex-1">
               <p className="text-sm font-bold text-ink">{failureLabel(capture)}</p>
+              {capture.failureCode === 'CANCEL_CLEANUP_FAILED' ? (
+                <p className="mt-1 text-sm leading-5 text-muted">El audio parcial sigue guardado. Elimínalo para completar la cancelación.</p>
+              ) : null}
               <p className="mt-1 text-[11px] leading-5 text-muted">Iniciada {formatDate(capture.startedAt)} · Falló {formatDate(capture.failedAt)}</p>
             </div>
             <div className="flex flex-wrap gap-2">
-              <Button
-                variant="secondary"
-                disabled={!canRetry || retryPending || deleteMutation.isPending}
-                onClick={() => onRetry(capture.captureId)}
-              >
-                {retryPending ? 'Procesando…' : 'Reintentar'}
-              </Button>
+              {capture.failureCode !== 'CANCEL_CLEANUP_FAILED' ? (
+                <Button
+                  variant="secondary"
+                  disabled={!canRetry || retryPending || deleteMutation.isPending}
+                  onClick={() => onRetry(capture.captureId)}
+                >
+                  {retryPending ? 'Procesando…' : 'Reintentar'}
+                </Button>
+              ) : null}
               <Button
                 variant="destructive"
                 disabled={deleteMutation.isPending || retryPending}

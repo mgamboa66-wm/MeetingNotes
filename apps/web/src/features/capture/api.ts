@@ -26,6 +26,10 @@ export function stopCapture(captureId: string) {
   return requestJson(`/captures/${encodeURIComponent(captureId)}/stop`, captureStateSchema, { method: 'POST' })
 }
 
+export function cancelCapture(captureId: string): Promise<CaptureState> {
+  return requestJson(`/captures/${encodeURIComponent(captureId)}/cancel`, captureStateSchema, { method: 'POST' })
+}
+
 export function listFailedCaptures(cursor: string | null): Promise<FailedCapturesResponse> {
   const query = new URLSearchParams({ status: 'failed', limit: '20' })
   if (cursor) query.set('cursor', cursor)
