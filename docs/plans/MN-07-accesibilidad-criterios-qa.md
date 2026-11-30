@@ -8,7 +8,7 @@
 
 - **Requerimiento MN-07:** solicita navegación con teclado, orden del foco, etiquetas para lectores de pantalla, contraste, adaptación a distintos tamaños y estados de consentimiento, permisos, captura, procesamiento y errores. Cristina y Ericka preparan la lista.
 - **Instrucciones vigentes:** [AGENTS.md](../../AGENTS.md) confirma que el alcance de producto de v1 está aprobado, pero que siguen pendientes detalles técnicos. También indica que no hay suite de pruebas de producto y que no se deben inventar ni ejecutar comandos de desarrollo.
-- **Alcance aprobado:** [MEETINGNOTES_V1_SCOPE.md](../MEETINGNOTES_V1_SCOPE.md) define macOS y Windows. Describe un aviso de consentimiento visible y persistente que no bloquea la captura ni verifica el consentimiento de participantes.
+- **Alcance aprobado:** [MEETINGNOTES_V1_SCOPE.md](../MEETINGNOTES_V1_SCOPE.md) define macOS y Windows, y un diálogo antes de cada captura que recuerda informar a participantes sin verificar por sí mismo su consentimiento.
 - **MN-04:** el plan está aprobado para preparar wireframes estáticos con datos ficticios, pero la revisión de los wireframes sigue pendiente ([MN-04](./MN-04-wireframes.md)). Incluye estados de permisos, captura, procesamiento, revisión y recuperación como superficies de diseño; no encontré los wireframes como artefactos en el árbol actual.
 - **Estado del producto:** [README.md](../../README.md) confirma que aún no existe una aplicación integrada ni un workspace de producto.
 - **Prototipos y planes relacionados:** los POCs no son una base de producto aprobada ([README de prototipos](../../apps/prototypes/README.md)). El POC de captura muestra ejemplos de foco visible, nombres accesibles y estados ARIA ([CSS](../../apps/prototypes/poc-record-audio/src/index.css), [App.tsx](../../apps/prototypes/poc-record-audio/src/App.tsx)); son referencias experimentales, no criterios aprobados para el producto.
@@ -19,7 +19,7 @@
 ## Hechos comprobables
 
 - El alcance de v1 cubre macOS y Windows, pero no define un estándar de accesibilidad ni umbrales de contraste ([scope, secciones 2 y 5](../MEETINGNOTES_V1_SCOPE.md)).
-- El aviso de consentimiento debe ser visible y persistente; no bloquea la captura ni verifica por sí mismo el consentimiento de participantes ([scope, sección 2](../MEETINGNOTES_V1_SCOPE.md)).
+- El diálogo de recordatorio aparece antes de cada captura; no debe presentarse como verificación del consentimiento de participantes ([scope, sección 2](../MEETINGNOTES_V1_SCOPE.md)).
 - MN-04 propone superficies estáticas de estado vacío, configuración, aviso y permisos, captura, procesamiento, revisión y recuperación. También pide que los estados no dependan solo del color ([MN-04, alcance y validación](./MN-04-wireframes.md)).
 - No hay suite de pruebas de producto ni comandos de validación en la raíz ([AGENTS.md](../../AGENTS.md), [README.md](../../README.md)). Los manifiestos de los POCs contienen comandos de desarrollo y compilación, no scripts de prueba ([poc-record-audio](../../apps/prototypes/poc-record-audio/package.json), [poc-openai-macos](../../apps/prototypes/poc-openai-macos/package.json)).
 - El criterio de MN-07 pide asociar la lista a wireframes aprobados. El repositorio consultado contiene el plan para prepararlos, pero no los artefactos ni evidencia de que se hayan revisado y aprobado.
@@ -79,7 +79,7 @@ Cobertura propuesta:
 | Lectores de pantalla | Identificar controles, nombres, encabezados y estados que deben tener una representación accesible. | Comprobar nombres y estados accesibles y que los cambios de procesamiento y errores se comuniquen. |
 | Contraste | Revisar texto, controles, foco y estados según el umbral que se apruebe. | Medir la interfaz implementada contra ese mismo umbral. |
 | Tamaños de pantalla | Revisar que los wireframes cubran los tamaños acordados y que el contenido conserve orden y legibilidad. | Comprobar desbordamientos, superposiciones y orden al cambiar el tamaño dentro de la matriz acordada. |
-| Consentimiento y permisos | Verificar que el aviso sea visible y persistente, sin sugerir que verifica el consentimiento de participantes. Representar denegación de permisos según los wireframes. | Comprobar anuncios y comportamiento de los estados aprobados en las plataformas definidas. |
+| Consentimiento y permisos | Verificar que el diálogo se presente antes de cada captura, sea accesible y no sugiera que verifica el consentimiento de participantes. Representar denegación de permisos según los wireframes. | Comprobar anuncios y comportamiento de los estados aprobados en las plataformas definidas. |
 | Captura, procesamiento y errores | Revisar que los estados se distingan con texto y no solo con color, siguiendo el criterio de MN-04. | Comprobar anuncios, foco y recuperación contra el comportamiento funcional aprobado. |
 
 La revisión de un wireframe no demuestra que la interfaz implementada funcione con teclado o lector de pantalla. Esos resultados pertenecen a una verificación posterior.
@@ -112,7 +112,7 @@ No se proponen cambios a API, esquemas o datos, ni se agregan dependencias. La c
 - **Tomar el plan por los wireframes:** MN-04 está aprobado para preparar wireframes, pero no demuestra que el artefacto esté aprobado. Mantener pendiente la referencia a pantallas hasta localizarlo.
 - **Confundir diseño con funcionamiento:** un boceto no verifica el orden real del teclado ni los anuncios de un lector de pantalla. Mantener esos criterios en una fase ejecutable posterior.
 - **Inventar umbrales o dispositivos:** sin estándar, tamaños y tecnologías de asistencia definidos, los resultados podrían no ser reproducibles. Dejarlos como preguntas abiertas.
-- **Alterar consentimiento:** el scope aprueba un aviso persistente que no bloquea la captura ni verifica el consentimiento de participantes. La checklist no debe introducir un bloqueo o una promesa nueva.
+- **Confundir recordatorio con consentimiento:** el scope aprueba un diálogo previo que permite confirmar que se informó a participantes, pero no verifica su consentimiento. La checklist no debe atribuir esa verificación a la interfaz.
 - **Una matriz única frente a listas separadas:** una columna de tipo mantiene el vínculo y diferencia revisión de diseño de prueba; listas separadas pueden aclarar responsabilidades, pero duplicar referencias. La decisión de formato queda para Cristina y Ericka.
 
 ## Secuencia propuesta

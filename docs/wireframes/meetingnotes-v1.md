@@ -63,9 +63,11 @@ Las capturas cuyo procesamiento falla aparecen en una lista local con opciones d
 └──────────────────────────────────────────────────────────────┘
 ```
 
-**Hecho:** el aviso es visible y persistente; por sí mismo no bloquea la captura ni verifica el consentimiento de participantes.  
-**Supuesto visual:** el aviso permanece visible antes de cada captura.  
-**Pendiente:** texto final, permisos denegados o revocados e indicadores por sistema operativo. El aviso no representa una verificación de consentimiento.
+**Hecho:** el alcance actualizado pide un diálogo antes de cada captura para recordar que se informe a participantes y confirmar que fueron informados. El diálogo no verifica su consentimiento.
+
+**Supuesto visual:** el diálogo presenta el destino de procesamiento junto con las fuentes de audio.
+
+**Pendiente:** permisos denegados o revocados e indicadores por sistema operativo. El diálogo no representa una verificación de consentimiento.
 
 ## 4. Captura activa
 

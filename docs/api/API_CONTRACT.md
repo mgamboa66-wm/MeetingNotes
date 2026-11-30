@@ -7,7 +7,7 @@
 - El backend se ejecuta localmente en cada computadora. La aplicación no tendrá cuentas, inicio de sesión, nube ni sincronización entre equipos.
 - Cada instalación guarda su propio historial en SQLite.
 - La aplicación estará dirigida a macOS 14.2 o posterior y Windows. Windows 10 versión 1809 es un mínimo técnico para pruebas; para uso oficial se requiere una versión que aún reciba actualizaciones.
-- La captura local combina el audio del sistema y el micrófono en una sola pista. La interfaz mostrará un aviso de consentimiento visible y persistente; ese aviso no verifica el consentimiento de las personas participantes.
+- La captura local combina el audio del sistema y el micrófono en una sola pista. Antes de iniciarla, la interfaz mostrará un diálogo que recuerda informar a las personas participantes; la confirmación no verifica por sí misma su consentimiento.
 - El backend envía el audio a OpenAI para transcribirlo y procesa la transcripción con OpenAI para generar el resumen y los pendientes. La persona usuaria elige español o inglés para cada reunión.
 - Se guardan la reunión y sus pendientes. No se persiste la transcripción en el historial.
 - Si el procesamiento termina correctamente, se guardan los resultados y se borran las copias locales del audio y la transcripción.

@@ -19,7 +19,7 @@
 ## Hechos comprobables
 
 - v1 es una aplicación local para macOS y Windows, sin cuentas, login, nube ni sincronización.
-- La aplicación combina audio del sistema y micrófono en una pista. El aviso de uso es visible y persistente, pero no bloquea la captura ni verifica por sí mismo el consentimiento de participantes.
+- La aplicación combina audio del sistema y micrófono en una pista. Antes de iniciar cada captura, muestra un diálogo que pide confirmar que se informó a las personas participantes; no verifica por sí mismo su consentimiento.
 - El audio se envía a OpenAI para transcribirlo y generar resumen y pendientes en español o inglés, según el idioma elegido para esa reunión.
 - Si el procesamiento termina correctamente, se guarda título, idioma, resumen y pendientes en el historial local de SQLite y se eliminan las copias locales del audio y la transcripción. La transcripción no se guarda en el historial.
 - Si el procesamiento falla, se descarta la transcripción y el audio fallido queda local, sin vencimiento automático, hasta reintento o eliminación manual.
@@ -31,7 +31,7 @@
 
 - El mapa representa estados y decisiones de producto, no pantallas finales, llamadas de API, tiempos ni comportamiento ya implementado.
 - La elección de idioma ocurre antes de procesar la reunión porque el resumen y los pendientes deben generarse en el idioma elegido. La ubicación exacta del control en la interfaz es una propuesta.
-- La persona puede salir sin iniciar una captura. Esto no convierte el aviso en una aceptación obligatoria ni en una verificación del consentimiento de participantes.
+- La persona puede cancelar el diálogo y salir sin iniciar una captura. La confirmación del diálogo no verifica el consentimiento de participantes.
 - La captura debe reunir ambas fuentes en una pista; el manejo de permisos parciales y de una interrupción de captura no se determina por este mapa.
 - Las ramas de error de transcripción y generación comparten el tratamiento de fallo definido en el alcance. No se fija si esos errores se presentan como estados técnicos separados.
 
@@ -57,7 +57,7 @@
 
 ## Alcance del mapa
 
-**Incluye:** inicio e historial local; idioma por reunión; aviso visible; permisos como estado conceptual; inicio, detención e interrupción de captura; procesamiento con OpenAI; revisión y edición de notas; guardado y eliminación local; y recuperación tras un fallo de procesamiento.
+**Incluye:** inicio e historial local; idioma por reunión; diálogo recordatorio antes de cada captura; permisos como estado conceptual; inicio, detención e interrupción de captura; procesamiento con OpenAI; revisión y edición de notas; guardado y eliminación local; y recuperación tras un fallo de procesamiento.
 
 **Excluye:** implementar o simular captura real; enviar datos desde este mapa; elegir permisos o adaptadores por sistema operativo; fijar arquitectura, rutas, estados de API, timeouts o reintentos; añadir exportación u otras funciones no aprobadas.
 
@@ -65,9 +65,9 @@
 
 El flujo de éxito y el de fallo siguen las reglas del alcance aprobado. Los detalles indicados como pendientes no se deciden en este mapa.
 
-**Flujo normal:** iniciar MeetingNotes → mostrar el aviso visible y persistente antes del uso → abrir el historial local → iniciar una reunión → elegir español o inglés → revisar permisos → capturar audio del sistema y micrófono en una pista → detener la captura → enviar audio a OpenAI → guardar título, idioma, resumen y pendientes en SQLite si el procesamiento termina correctamente → borrar audio y transcripción locales → consultar o editar las notas.
+**Flujo normal:** abrir MeetingNotes → consultar el historial local → elegir iniciar una reunión → mostrar el diálogo de recordatorio → cancelar o confirmar que se informó a las personas participantes → revisar permisos → capturar audio del sistema y micrófono en una pista → detener la captura → elegir español o inglés y procesar con OpenAI → guardar título, idioma, resumen y pendientes en SQLite si el procesamiento termina correctamente → borrar audio y transcripción locales → consultar o editar las notas.
 
-**Si la persona decide no iniciar:** salir sin capturar. El alcance especifica que el aviso no bloquea la captura ni verifica por sí mismo el consentimiento de participantes.
+**Si la persona decide no iniciar:** cancelar el diálogo y salir sin capturar. La confirmación no verifica por sí misma el consentimiento de participantes.
 
 **Si faltan permisos o solo una fuente está disponible:** el estado y la ruta quedan pendientes de definición por plataforma. El alcance requiere combinar ambas fuentes; el mapa no aprueba captura parcial ni fija el mensaje o la recuperación.
 
@@ -85,7 +85,7 @@ El flujo de éxito y el de fallo siguen las reglas del alcance aprobado. Los det
 2. El flujo de éxito guarda únicamente los datos aprobados y elimina audio y transcripción locales.
 3. El flujo de fallo descarta la transcripción y conserva el audio hasta reintento o eliminación manual, sin vencimiento automático.
 4. El mapa separa los fallos de procesamiento de una interrupción de captura, cuyo tratamiento sigue pendiente.
-5. El aviso se describe como visible y persistente, no bloqueante y no verificativo del consentimiento de participantes.
+5. El diálogo aparece antes de cada captura y no se presenta como verificación del consentimiento de participantes.
 6. Exportación y otras ampliaciones no aparecen como opciones funcionales de v1 sin aprobación de producto.
 7. Las decisiones técnicas abiertas se identifican sin atribuirles una aprobación.
 8. La aprobación de Marco y la confirmación de Ericka quedan registradas antes de marcar MN-02 aprobado. **Satisfecho** según confirmación de Marco del 2026-11-25.
@@ -107,7 +107,7 @@ MN-02 no modifica contratos, esquemas, persistencia ni dependencias. El mapa ref
 
 ## Riesgos y mitigaciones
 
-- **Confundir aviso con consentimiento:** mantener explícito que el aviso no bloquea ni verifica el consentimiento de participantes.
+- **Confundir recordatorio con consentimiento:** mantener explícito que la confirmación solo expresa que la persona usuaria informó a participantes; no verifica su consentimiento.
 - **Reabrir decisiones aprobadas:** usar el ciclo de éxito y fallo ya definido por el alcance, sin presentarlo como una pregunta de producto.
 - **Decidir la interrupción por inferencia:** separar la interrupción de captura del fallo de procesamiento y dejar el archivo parcial pendiente.
 - **Tratar propuestas como contratos:** mostrar procesamiento como etapa conceptual y conservar abiertas idempotencia, timeouts, errores y recuperación.

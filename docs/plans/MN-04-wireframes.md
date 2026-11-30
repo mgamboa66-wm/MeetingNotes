@@ -27,7 +27,7 @@ No encontré una plantilla de wireframes ni planes previos en `docs/plans/`; ant
 ## Hechos documentados
 
 - El scope de v1 describe una aplicación local, idioma elegido por reunión (español o inglés), historial editable, resumen y pendientes. También indica que no se deben inventar responsables, fechas ni compromisos; véase [MEETINGNOTES_V1_SCOPE.md](../MEETINGNOTES_V1_SCOPE.md), secciones 2 y 3.
-- Ese documento especifica un aviso de consentimiento visible y persistente, y aclara que no bloquea la captura ni verifica el consentimiento de las personas participantes.
+- Ese documento especifica un diálogo antes de cada captura que recuerda informar a las personas participantes; no verifica por sí mismo su consentimiento.
 - El scope documenta eliminación local de audio y transcripción tras éxito y conservación local del audio fallido para reintento o eliminación manual. `AGENTS.md` mantiene la retención sujeta a aprobación explícita.
 - `apps/web/`, `apps/api/`, `packages/contracts/` y `tests/` son espacios reservados sin aplicación ni suite integrada. Los POCs tienen código separado.
 - Los POCs contienen ejemplos visuales de tarjetas, estados, indicadores de nivel, mensajes de estado/error y resultados con resumen y pendientes. Son referencias visuales, no componentes base aprobados: [POC de captura](../../apps/prototypes/poc-record-audio/src/App.tsx) y [POC OpenAI](../../apps/prototypes/poc-openai-macos/src/App.tsx).
@@ -126,7 +126,7 @@ No aplica reversión de software ni de datos porque este plan solo contempla wir
 ## Decisiones pendientes
 
 1. Aclarar si el documento de scope aprobado puede considerarse autoridad vigente pese a las instrucciones actuales de `AGENTS.md`.
-2. Confirmar el texto y comportamiento del aviso de consentimiento, permisos por plataforma y límites de lo que el aviso comunica.
+2. Revisar la presentación del diálogo de recordatorio y definir la representación de permisos por plataforma, sin presentar la confirmación como verificación del consentimiento.
 3. Elegir fidelidad final, herramienta y destino del artefacto de wireframes.
 4. Decidir si título y fecha aparecen en configuración y si son opcionales.
 5. Definir qué etapas de progreso, errores, reintento, cancelación, porcentaje o tiempo se pueden mostrar sin fijar un contrato prematuro.

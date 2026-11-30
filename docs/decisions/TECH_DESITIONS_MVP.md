@@ -146,7 +146,7 @@ La persona usuaria confirmó: **“Apruebo ambas; Ronald pendiente”**, en resp
 
 Controles operativos adoptados para el MVP:
 
-- Mostrar el aviso visible y persistente requerido por el alcance antes del uso. El aviso no bloquea la captura ni verifica por sí mismo el consentimiento.
+- Mostrar el diálogo de recordatorio aprobado antes de iniciar cada captura. La persona puede cancelarlo o confirmar que informó a los participantes; la confirmación no verifica por sí misma su consentimiento.
 - Si se deniega o revoca un permiso, o falla una de las fuentes de audio, mostrar el error y no aceptar captura parcial. No reanudar automáticamente.
 - Guardar los datos localmente en las rutas de aplicación indicadas en la decisión 3, con acceso según la cuenta del sistema operativo. No agregar cifrado propio ni respaldos automáticos.
 - No incluir audio, transcripciones, claves ni rutas locales en logs; exponer errores con códigos y mensajes sanitizados.
@@ -154,7 +154,7 @@ Controles operativos adoptados para el MVP:
 - Borrar audio y transcripción locales al completar. En fallos de procesamiento, descartar la transcripción y mantener solo el audio fallido hasta reintento o eliminación manual, sin vencimiento automático.
 - Mantener fuera del historial la transcripción y no agregar una política de expiración para reuniones.
 
-La revisión pendiente de Ronald deberá confirmar que esta matriz y el comportamiento ante objeciones o retiro del consentimiento reflejan las decisiones esperadas. El aviso existente no decide por sí solo qué debe hacer el operador ante una objeción. MN-05 sigue pendiente de esa revisión y de registrar evidencia adicional que se solicite. Esta aprobación técnica no sustituye el plan aprobado que se requiere antes de integrar o implementar el producto completo.
+La revisión pendiente de Ronald deberá confirmar que esta matriz y el comportamiento ante objeciones o retiro del consentimiento reflejan las decisiones esperadas. El diálogo existente no decide por sí solo qué debe hacer el operador ante una objeción. MN-05 sigue pendiente de esa revisión y de registrar evidencia adicional que se solicite. Esta aprobación técnica no sustituye el plan aprobado que se requiere antes de integrar o implementar el producto completo.
 
 ## 9. Aclaraciones de implementación del backend
 

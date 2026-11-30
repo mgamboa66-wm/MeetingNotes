@@ -1,6 +1,7 @@
 # MeetingNotes - alcance aprobado de la versión 1
 
-**Estado:** alcance de producto aprobado, según confirmación recibida el 24 de noviembre de 2026.  
+**Estado:** alcance de producto aprobado, según confirmación recibida el 24 de noviembre de 2026. El 30 de noviembre de 2026 se aprobó mostrar el recordatorio de consentimiento solo en un diálogo antes de iniciar cada captura, sin banner persistente.
+
 **Propósito:** resumen sencillo de lo que se espera entregar en v1 y de las decisiones de negocio que guían el producto.
 
 ## 1. Objetivo
@@ -11,7 +12,7 @@ MeetingNotes ayudará a convertir conversaciones de reuniones en un resumen y un
 
 - **Aplicación local para macOS y Windows.** Cada computadora tendrá su propio historial, guardado localmente con SQLite.
 - **Captura de audio local.** La aplicación capturará el audio del sistema y el micrófono y los combinará en una sola pista.
-- **Aviso de consentimiento.** Se mostrará un aviso visible y persistente antes del uso. El aviso no bloqueará la captura ni verificará por sí mismo el consentimiento de las personas participantes.
+- **Recordatorio de consentimiento.** Antes de iniciar cada captura, se mostrará un diálogo que recuerda informar a las personas participantes y pide confirmar que fueron informadas. La aplicación no verifica por sí misma su consentimiento.
 - **Resumen y pendientes con OpenAI.** El backend local enviará el audio a OpenAI para transcribirlo y preparar las notas.
 - **Idioma elegido por reunión.** La persona usuaria podrá elegir español o inglés para el resumen y los pendientes.
 - **Historial editable.** Se podrán consultar y editar el título, el resumen y los pendientes de cada reunión.
@@ -29,7 +30,7 @@ Esta prioridad ordena el trabajo dentro del alcance aprobado de v1; no elimina n
 | P0 | Aplicación local para macOS y Windows | Muy alta | Muy alta | Es la base que condiciona la captura y la integración por plataforma. |
 | P0 | Acceso mediante la cuenta del sistema operativo, sin cuentas ni inicio de sesión de MeetingNotes | Alta | Media | Define el límite de acceso a los datos locales desde el inicio. |
 | P0 | Capturar el audio del sistema y el micrófono en una sola pista | Muy alta | Muy alta | Es la entrada principal del producto y tiene detalles específicos por plataforma. |
-| P0 | Mostrar un aviso de consentimiento visible y persistente antes del uso | Alta | Baja | Debe estar presente antes del uso. El aviso no bloquea la captura ni verifica por sí mismo el consentimiento de las personas participantes. |
+| P0 | Mostrar un diálogo de recordatorio antes de iniciar cada captura | Alta | Baja | La persona puede cancelar o confirmar que informó a los participantes. El diálogo no verifica por sí mismo su consentimiento. |
 | P0 | Enviar el audio a OpenAI para transcribirlo y procesar allí la transcripción para generar resumen y pendientes | Muy alta | Alta | Es el procesamiento central de MeetingNotes. El tratamiento local de la transcripción sigue las reglas de la sección 3. |
 | P0 | Elegir español o inglés por reunión | Alta | Baja–media | El idioma elegido determina el idioma del resumen y los pendientes. |
 | P0 | Guardar el historial local en SQLite con título, idioma elegido, resumen y pendientes | Alta | Media–alta | Permite conservar y consultar los resultados; la integración concreta de SQLite sigue abierta. |
