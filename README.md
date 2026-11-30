@@ -69,6 +69,28 @@ El detalle técnico adoptado se registra en [TECH_DESITIONS_MVP.md](docs/decisio
 
 El alcance completo de v1 y las decisiones de negocio no deben volver a marcarse como pendientes. Cualquier ampliación o cambio de ese alcance requiere aprobación.
 
+## Ejecutar en desarrollo
+
+La API y la interfaz se ejecutan en terminales separadas. Configura `OPENAI_API_KEY` en `apps/api/.env` siguiendo [la guía del backend](apps/api/README.md).
+
+En la primera terminal, inicia la API:
+
+```sh
+cd apps/api
+bun install
+bun run dev
+```
+
+En una segunda terminal, inicia la interfaz:
+
+```sh
+cd apps/web
+bun install
+bun run dev
+```
+
+Abre `http://127.0.0.1:5173` en el navegador.
+
 ## Desarrollo y validación
 
 No hay comandos de desarrollo o validación en la raíz ni una suite consolidada de pruebas. Para la interfaz, consulta [apps/web/README.md](apps/web/README.md); para el backend, [apps/api/README.md](apps/api/README.md). Los POCs mantienen instrucciones independientes en sus propios README.
