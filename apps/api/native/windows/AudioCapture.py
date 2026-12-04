@@ -3,12 +3,14 @@ from __future__ import annotations
 import array
 import json
 import math
+import os
 import queue
 import secrets
+import shutil
 import sys
+import subprocess
 import threading
 import time
-import wave
 from collections import deque
 from dataclasses import dataclass
 from datetime import datetime
@@ -44,6 +46,45 @@ except ImportError as error:
 
 class CaptureError(Exception):
     pass
+
+
+def resolve_ffmpeg() -> str:
+    configured = os.environ.get("MEETINGNOTES_FFMPEG_PATH", "").strip()
+    executable = configured or shutil.which("ffmpeg")
+    if not executable or not Path(executable).is_file():
+        raise CaptureError("Instala FFmpeg con el codificador libmp3lame y agrégalo al PATH.")
+    ffprobe_configured = os.environ.get("MEETINGNOTES_FFPROBE_PATH", "").strip()
+    ffprobe_sibling = str(Path(executable).with_name("ffprobe.exe"))
+    ffprobe = ffprobe_configured or (ffprobe_sibling if Path(ffprobe_sibling).is_file() else shutil.which("ffprobe"))
+    if not ffprobe or not Path(ffprobe).is_file():
+        raise CaptureError("Instala ffprobe junto con FFmpeg y agrégalo al PATH.")
+    try:
+        result = subprocess.run(
+            [executable, "-hide_banner", "-encoders"],
+            stdin=subprocess.DEVNULL,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.DEVNULL,
+            text=True,
+            timeout=10,
+            check=False,
+            creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+        )
+        probe_result = subprocess.run(
+            [ffprobe, "-version"],
+            stdin=subprocess.DEVNULL,
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+            timeout=10,
+            check=False,
+            creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+        )
+    except (OSError, subprocess.SubprocessError):
+        raise CaptureError("No se pudo iniciar FFmpeg o ffprobe.") from None
+    if result.returncode != 0 or "libmp3lame" not in result.stdout:
+        raise CaptureError("La instalación de FFmpeg no incluye el codificador MP3 libmp3lame.")
+    if probe_result.returncode != 0:
+        raise CaptureError("No se pudo iniciar ffprobe.")
+    return executable
 
 
 @dataclass
@@ -112,7 +153,7 @@ class CaptureSession:
         self.file_name = ""
         self.recording_path: Path | None = None
         self.audio = None
-        self.wave_file: wave.Wave_write | None = None
+        self.ffmpeg_process: subprocess.Popen[bytes] | None = None
         self.streams: list[object] = []
         self.queues = {
             "system": queue.Queue(maxsize=MAX_QUEUED_CHUNKS),
@@ -335,8 +376,9 @@ class CaptureSession:
         if sys.version_info < (3, 11):
             raise CaptureError("Esta POC requiere Python 3.11 o posterior.")
 
+        ffmpeg = resolve_ffmpeg()
         self.recordings_directory.mkdir(parents=True, exist_ok=True)
-        self.file_name = f"MeetingNotes-{datetime.now().strftime('%Y-%m-%d_%H-%M-%S')}-{secrets.token_hex(4)}.wav"
+        self.file_name = f"MeetingNotes-{datetime.now().strftime('%Y-%m-%d_%H-%M-%S')}-{secrets.token_hex(4)}.mp3"
         self.recording_path = self.recordings_directory / self.file_name
 
         try:
@@ -404,15 +446,28 @@ class CaptureSession:
                 f"micrófono default={microphone_default_rate} Hz, "
                 f"captura={microphone_rate} Hz, canales={microphone_channels}, "
                 f"remuestreo Python={'sí' if microphone_rate != OUTPUT_RATE else 'no'}; "
-                f"WAV={OUTPUT_RATE} Hz mono.",
+                f"MP3={OUTPUT_RATE} Hz mono, 128 kbps.",
                 file=sys.stderr,
                 flush=True,
             )
 
-            self.wave_file = wave.open(str(self.recording_path), "wb")
-            self.wave_file.setnchannels(1)
-            self.wave_file.setsampwidth(2)
-            self.wave_file.setframerate(OUTPUT_RATE)
+            try:
+                self.ffmpeg_process = subprocess.Popen(
+                    [
+                        ffmpeg, "-hide_banner", "-loglevel", "error", "-y",
+                        "-f", "s16le", "-ar", str(OUTPUT_RATE), "-ac", "1", "-i", "pipe:0",
+                        "-vn", "-codec:a", "libmp3lame", "-b:a", "128k",
+                        "-ar", str(OUTPUT_RATE), "-ac", "1", "-map_metadata", "-1",
+                        "-f", "mp3", str(self.recording_path),
+                    ],
+                    stdin=subprocess.PIPE,
+                    stdout=subprocess.DEVNULL,
+                    stderr=subprocess.DEVNULL,
+                    bufsize=0,
+                    creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+                )
+            except OSError:
+                raise CaptureError("No se pudo iniciar el codificador MP3.") from None
 
             self.mixer_thread = threading.Thread(target=self._mix_loop, name="audio-mixer", daemon=True)
             self.mixer_thread.start()
@@ -509,9 +564,11 @@ class CaptureSession:
                     mixed.append(value)
                     sum_squares += float(value * value)
 
-                if self.wave_file is None:
-                    raise CaptureError("El WAV local dejó de estar disponible durante la captura.")
-                self.wave_file.writeframesraw(mixed.tobytes())
+                if self.ffmpeg_process is None or self.ffmpeg_process.stdin is None or self.ffmpeg_process.poll() is not None:
+                    raise CaptureError("El codificador MP3 dejó de estar disponible durante la captura.")
+                pcm = mixed.tobytes()
+                if self.ffmpeg_process.stdin.write(pcm) != len(pcm):
+                    raise CaptureError("No se pudo escribir el audio completo en el codificador MP3.")
                 self.frames_written += len(mixed)
                 meter_frames += len(mixed)
                 meter_squares += sum_squares
@@ -521,9 +578,9 @@ class CaptureSession:
                     meter_squares = 0.0
                 microphone_chunk = None
 
-        except Exception as error:
-            print(f"Error al mezclar audio: {error}", file=sys.stderr, flush=True)
-            self._set_failure(f"No se pudo mezclar el audio: {error}")
+        except Exception:
+            print("No se pudo procesar un bloque de audio durante la captura.", file=sys.stderr, flush=True)
+            self._set_failure("No se pudo mezclar o codificar el audio de la captura.")
 
     def _shutdown(self, remove_partial: bool) -> None:
         if self._closed:
@@ -550,13 +607,26 @@ class CaptureSession:
                 print(f"Error al cerrar un flujo de audio: {error}", file=sys.stderr, flush=True)
         self.streams.clear()
 
-        if self.wave_file is not None:
+        if self.ffmpeg_process is not None:
+            process = self.ffmpeg_process
             try:
-                self.wave_file.close()
-            except Exception as error:
-                print(f"Error al cerrar el WAV: {error}", file=sys.stderr, flush=True)
-                self._set_failure(f"No se pudo finalizar el WAV: {error}")
-            self.wave_file = None
+                if process.stdin is not None:
+                    process.stdin.close()
+            except OSError:
+                self._set_failure("No se pudo finalizar el flujo hacia el codificador MP3.")
+            try:
+                return_code = process.wait(timeout=30)
+                if return_code != 0:
+                    self._set_failure("FFmpeg no pudo finalizar el archivo MP3.")
+            except subprocess.TimeoutExpired:
+                process.terminate()
+                try:
+                    process.wait(timeout=5)
+                except subprocess.TimeoutExpired:
+                    process.kill()
+                    process.wait()
+                self._set_failure("FFmpeg tardó demasiado en finalizar el archivo MP3.")
+            self.ffmpeg_process = None
 
         if self.audio is not None:
             try:
@@ -568,8 +638,8 @@ class CaptureSession:
         if remove_partial and self.recording_path is not None:
             try:
                 self.recording_path.unlink(missing_ok=True)
-            except OSError as error:
-                print(f"No se pudo eliminar el WAV incompleto: {error}", file=sys.stderr, flush=True)
+            except OSError:
+                print("No se pudo eliminar el audio MP3 incompleto.", file=sys.stderr, flush=True)
         self._closed = True
 
     def finish(self) -> tuple[int | None, str | None]:
@@ -588,11 +658,14 @@ class CaptureSession:
                     self.recording_path.unlink(missing_ok=True)
                 except OSError:
                     pass
-            return None, "No se recibieron bloques de audio; no se guardó un WAV vacío."
+            return None, "No se recibieron bloques de audio; no se guardó un MP3 vacío."
         try:
-            return self.recording_path.stat().st_size, None
-        except OSError as error:
-            return None, f"No se pudo comprobar el WAV guardado: {error}"
+            size = self.recording_path.stat().st_size
+            if size <= 0:
+                return None, "FFmpeg no generó un archivo MP3 válido."
+            return size, None
+        except OSError:
+            return None, "No se pudo comprobar el archivo MP3 guardado."
 
     def cancel(self) -> None:
         self._shutdown(remove_partial=False)
@@ -645,7 +718,7 @@ def main() -> int:
 
     file_bytes, error = session.finish()
     if error or file_bytes is None:
-        emit_error(error or "No se pudo finalizar la grabación WAV.")
+        emit_error(error or "No se pudo finalizar la grabación MP3.")
         return 1
     emit({"type": "stopped", "fileName": file_name, "bytes": file_bytes})
     return 0

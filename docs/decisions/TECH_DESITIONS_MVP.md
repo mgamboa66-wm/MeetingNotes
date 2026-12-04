@@ -4,12 +4,14 @@
 **Base de producto:** [alcance aprobado de v1](MEETINGNOTES_V1_SCOPE.md).  
 **Límite:** este registro concreta decisiones técnicas dentro del alcance v1. No modifica el alcance ni aprueba por sí solo el plan de implementación integral.
 
+**Addendum aprobado por Marco el 3 de diciembre de 2026:** los helpers de macOS y Windows codifican directamente la mezcla PCM a MP3 con FFmpeg y `libmp3lame`; no generan WAV para capturas nuevas. La captura produce mono a 48 kHz y 128 kbps. Al iniciar `bun run dev` o `bun run start`, el entorno comprueba FFmpeg/ffprobe y, si faltan, intenta instalarlos con Homebrew en macOS o WinGet en Windows. Se pueden indicar rutas propias con `MEETINGNOTES_FFMPEG_PATH` y `MEETINGNOTES_FFPROBE_PATH`. Los WAV fallidos de desarrollo pueden eliminarse, pero no reintentarse.
+
 ## Resumen de decisiones
 
 | N.º | Tema | Decisión |
 |---|---|---|
 | 1 | Integración local | Seguir el enfoque de los POCs: SPA React en navegador y API Bun + Hono como proceso separado, en 127.0.0.1:4174; helper nativo por sistema operativo. Sin shell de escritorio empaquetado para el MVP. |
-| 2 | Captura | Seguir los helpers y el flujo de captura de los POCs: Swift/Core Audio en macOS y Python/PyAudioWPatch/WASAPI en Windows. Sin captura parcial ni recuperación automática de interrupciones. |
+| 2 | Captura | Helpers Swift/Core Audio en macOS y Python/PyAudioWPatch/WASAPI en Windows. La mezcla PCM se entrega a FFmpeg/libmp3lame durante la captura y se guarda MP3 mono de 48 kHz y 128 kbps. Sin captura parcial ni recuperación automática de interrupciones. |
 | 3 | Persistencia | SQLite integrado con Bun y Drizzle; rutas de datos por sistema operativo, acceso de la cuenta del sistema, sin cifrado propio ni respaldos automáticos; migraciones SQL versionadas. |
 | 4 | OpenAI | gpt-transcribe por REST para transcripción; Vercel AI SDK con el proveedor OpenAI para generar notas estructuradas con gpt-6.2-sol. |
 | 5 | Fallos | Procesamiento en segundo plano, estados durables, sin timeout propio por llamada ni reintentos automáticos. Reintento manual con el mismo audio. |
@@ -34,10 +36,10 @@ Se reutiliza el enfoque de captura descrito en el [POC de audio](../apps/prototy
 - **Windows:** helper Python con PyAudioWPatch y WASAPI loopback, usando micrófono y salida predeterminados. La persona usuaria permite el acceso al micrófono para aplicaciones de escritorio en la configuración de privacidad de Windows.
 - Se requieren ambas fuentes para iniciar la captura. Si no se puede abrir una de ellas, se presenta un error y no se acepta una mezcla parcial.
 - Si Windows cambia la salida de audio durante la captura, se detiene y la persona usuaria vuelve a iniciar la captura.
-- Si el helper termina inesperadamente o no confirma que el WAV está completo, la captura queda en error y no se envía a OpenAI. No hay reanudación automática. Los errores de permiso denegado o revocado se presentan como error de captura.
+- Si el helper termina inesperadamente o no confirma que el MP3 está completo, la captura queda en error y no se envía a OpenAI. No hay reanudación automática. Los errores de permiso denegado o revocado se presentan como error de captura.
 - Solo una captura confirmada como completa pasa a procesamiento. Las reglas de retención del audio cuyo **procesamiento** falla son las del alcance aprobado; el audio parcial no se trata como una captura válida para reintentar.
 
-El POC mezcla las fuentes en una pista mono de 48 kHz y WAV PCM de 16 bits. Windows captura el loopback de la salida predeterminada, no otras salidas independientes.
+El POC mezcla las fuentes en una pista mono de 48 kHz y WAV PCM de 16 bits. La implementación actual codifica esa mezcla a MP3 directamente durante la captura. Windows captura el loopback de la salida predeterminada, no otras salidas independientes.
 
 ## 3. Persistencia local y migraciones
 
@@ -52,7 +54,7 @@ El POC mezcla las fuentes en una pista mono de 48 kHz y WAV PCM de 16 bits. Wind
 ## 4. OpenAI, modelos e integración
 
 - **Transcripción:** modelo **gpt-transcribe**, mediante solicitud HTTP desde Bun usando fetch al endpoint de transcripciones de OpenAI. Se valida la respuesta con Zod. Se conserva el enfoque del POC porque su uso de este modelo no depende de soporte experimental de transcripción del AI SDK.
-- Los archivos se dividen en segmentos de **20 MiB** con un solapamiento breve, dejando margen bajo el límite documentado de 25 MB; se combinan las transcripciones antes de generar las notas.
+- Las capturas MP3 mayores de 20 MiB se dividen con FFmpeg en segmentos de hasta 18 minutos y un solapamiento de un segundo; se combinan las transcripciones antes de generar las notas. El límite de OpenAI sigue siendo 25 MB por archivo. Los WAV antiguos no se reintentan.
 - **Resumen y pendientes:** **ai** + **@ai-sdk/openai**, usando **generateText** con **Output.object** y el esquema Zod del producto. Modelo **gpt-6.2-sol**, nivel de razonamiento **medium**, Responses API y **store: false**.
 - El idioma elegido por reunión, español o inglés, determina las instrucciones de generación.
 - La clave de OpenAI se configura solo en el servidor, siguiendo el POC con **OPENAI_API_KEY** en archivo local **.env** excluido de Git. No se envía al navegador ni se escribe en logs.
@@ -163,8 +165,8 @@ La revisión pendiente de Ronald deberá confirmar que esta matriz y el comporta
 - **Procesamiento asíncrono:** `POST /api/meetings` inicia el trabajo y responde HTTP 202 con `captureId` y `status`. El cliente consulta `GET /api/captures/{captureId}` hasta `completed` o `failed`; `completed` incluye `meetingId`. No se crea un recurso `Operation` separado.
 - **Solicitudes repetidas:** un POST mientras la captura ya se procesa devuelve el estado actual y no inicia otro trabajo. Si ya completó, devuelve la reunión existente. Si falló, solo un nuevo POST explícito inicia el reintento manual con el mismo audio y `captureId`. El `captureId` identifica el trabajo; no se agrega un encabezado `Idempotency-Key`.
 - **Unicidad local:** solo puede existir una reunión por `captureId`; las escrituras finales de la reunión, sus pendientes y el estado `completed` se protegen mediante una transacción SQLite y una restricción de unicidad.
-- **Cierre entre OpenAI, el archivo y SQLite:** se permite guardar temporalmente en SQLite el resumen estructurado y los pendientes generados, ocultos de la API y sin transcripción, mientras se confirma el borrado del WAV. Si el borrado falla y el archivo sigue presente, se descarta el resultado temporal, se marca `failed` y se conserva el audio reintentable. Al reiniciar, si existe resultado temporal y el WAV ya no existe, se finaliza la reunión; si el WAV existe, se descarta el resultado temporal y se marca la captura `failed`.
-- **Cancelación explícita de captura (aprobada por Marco el 30 de noviembre de 2026):** mientras la captura está iniciando o grabando, `POST /api/captures/{captureId}/cancel` detiene el helper, descarta el WAV parcial y elimina el registro sin iniciar procesamiento. La intención queda persistida para completar la limpieza al reiniciar. Si el borrado falla, la captura queda `failed` con el audio local asociado, no permite reintento y se puede eliminar manualmente con `DELETE /api/captures/{captureId}`. Esta decisión cubre la cancelación solicitada por la persona; no redefine la recuperación ante interrupciones inesperadas.
+- **Cierre entre OpenAI, el archivo y SQLite:** se permite guardar temporalmente en SQLite el resumen estructurado y los pendientes generados, ocultos de la API y sin transcripción, mientras se confirma el borrado del audio. Si el borrado falla y el archivo sigue presente, se descarta el resultado temporal, se marca `failed` y se conserva el audio reintentable. Al reiniciar, si existe resultado temporal y el audio ya no existe, se finaliza la reunión; si el audio existe, se descarta el resultado temporal y se marca la captura `failed`.
+- **Cancelación explícita de captura (aprobada por Marco el 30 de noviembre de 2026):** mientras la captura está iniciando o grabando, `POST /api/captures/{captureId}/cancel` detiene el helper, descarta el MP3 parcial y elimina el registro sin iniciar procesamiento. La intención queda persistida para completar la limpieza al reiniciar. Si el borrado falla, la captura queda `failed` con el audio local asociado, no permite reintento y se puede eliminar manualmente con `DELETE /api/captures/{captureId}`. Esta decisión cubre la cancelación solicitada por la persona; no redefine la recuperación ante interrupciones inesperadas.
 - **Origen del navegador:** aceptar solo `http://127.0.0.1:5173` y `http://localhost:5173`; rechazar solicitudes sin `Origin` o con cualquier otro valor. El frontend usa el proxy local de Vite para enviar `/api` al proceso Bun en `127.0.0.1:4174`.
 - **API pública:** el resultado temporal y la ruta del archivo son internos. No se persisten ni devuelven transcripciones, rutas locales, audio, prompts ni mensajes internos de OpenAI.
 

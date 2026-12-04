@@ -2,8 +2,8 @@ import { randomUUID } from 'node:crypto'
 import { readdir, rm } from 'node:fs/promises'
 import { join } from 'node:path'
 import type { AppConfig } from './config'
+import { inspectAudio, removeOrphanAudioSegments } from './captures/audio'
 import { NativeCapture } from './captures/native-capture'
-import { inspectWav } from './captures/wav'
 import type { CaptureRow, OutputLanguage } from './db/schema'
 import { Repository, type ActionItemResult, type Cursor, type MeetingResult, type StagedResult } from './db/repository'
 import { AppError } from './http/errors'
@@ -18,7 +18,7 @@ import {
 } from './http/response-schemas'
 import { OpenAiClient } from './openai/openai-client'
 
-const failedAudioFilename = /^MeetingNotes-\d{4}-\d{2}-\d{2}_\d{2}-\d{2}-\d{2}-[a-f0-9]{8}\.wav$/
+const failedAudioFilename = /^MeetingNotes-\d{4}-\d{2}-\d{2}_\d{2}-\d{2}-\d{2}-[a-f0-9]{8}\.(?:mp3|wav)$/
 
 function isoTime(timestamp: number | null) {
   return timestamp === null ? null : new Date(timestamp).toISOString()
@@ -253,7 +253,9 @@ export class MeetingNotesService {
       status: 'failed' as const,
       startedAt: isoTime(capture.startedAt),
       failedAt: isoTime(capture.failedAt ?? capture.updatedAt),
-      failureCode: capture.failureCode ?? 'PROCESSING_FAILED',
+      failureCode: capture.audioFilename?.toLowerCase().endsWith('.wav')
+        ? 'AUDIO_INVALID'
+        : capture.failureCode ?? 'PROCESSING_FAILED',
     }))
     const last = visible[limit - 1]
     const nextCursor = (!exhausted || visible.length > limit) && last
@@ -299,11 +301,14 @@ export class MeetingNotesService {
     if (capture.status !== 'ready' && capture.status !== 'failed') {
       throw new AppError(409, 'CAPTURE_NOT_READY', 'La captura no está lista para procesar.')
     }
-    if (!this.openAi.configured) throw new AppError(503, 'OPENAI_NOT_CONFIGURED', 'La API local no tiene configurada la clave de OpenAI.')
     if (!capture.audioFilename || !(await fileExists(this.audioPath(capture.audioFilename)))) {
       this.repository.updateCapture(capture.id, { status: 'failed', audioFilename: null, failedAt: Date.now(), failureCode: 'AUDIO_MISSING' })
       throw new AppError(409, 'AUDIO_MISSING', 'No se encontró el audio local para procesar.')
     }
+    if (capture.audioFilename.toLowerCase().endsWith('.wav')) {
+      throw new AppError(409, 'AUDIO_INVALID', 'Las capturas WAV anteriores no se pueden reintentar; elimínalas desde Capturas fallidas.')
+    }
+    if (!this.openAi.configured) throw new AppError(503, 'OPENAI_NOT_CONFIGURED', 'La API local no tiene configurada la clave de OpenAI.')
 
     const now = Date.now()
     const claimed = this.repository.compareAndSetCapture(capture.id, ['ready', 'failed'], {
@@ -380,8 +385,8 @@ export class MeetingNotesService {
     const outputLanguage = capture.outputLanguage
     const audioPath = this.audioPath(capture.audioFilename)
     try {
-      await inspectWav(audioPath)
-      const transcript = await this.openAi.transcribe(audioPath)
+      const audioInfo = await inspectAudio(audioPath)
+      const transcript = await this.openAi.transcribe(audioPath, audioInfo)
       this.repository.updateCapture(captureId, { status: 'summarizing', updatedAt: Date.now() })
       capture = this.requireCapture(captureId)
       const notes = await this.openAi.generateNotes(transcript, outputLanguage)
@@ -472,7 +477,7 @@ export class MeetingNotesService {
     const fileName = session.confirmedFileName
     if (exitCode === 0 && !session.protocolError && fileName && fileName === session.fileName && capture.status === 'stopping') {
       try {
-        await inspectWav(this.audioPath(fileName))
+        await inspectAudio(this.audioPath(fileName))
         this.repository.updateCapture(captureId, { status: 'ready', audioFilename: fileName, updatedAt: Date.now() })
       } catch {
         await this.markCaptureFailure(captureId, 'AUDIO_INVALID', true)
@@ -517,6 +522,7 @@ export class MeetingNotesService {
   }
 
   private async removeOrphanAudio() {
+    await removeOrphanAudioSegments(this.config.failedAudioDirectory)
     let names: string[]
     try { names = await readdir(this.config.failedAudioDirectory) } catch { return }
     const captures = this.repository.listAllCaptures()

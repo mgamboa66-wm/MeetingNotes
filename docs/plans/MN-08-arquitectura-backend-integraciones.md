@@ -4,6 +4,8 @@
 
 **Addendum aprobado por Marco el 30 de noviembre de 2026:** la persona puede cancelar una captura activa; el backend debe descartar el audio parcial sin procesarlo y conservar una captura para eliminación manual si el borrado local falla.
 
+**Addendum aprobado por Marco el 3 de diciembre de 2026:** los helpers codifican directamente MP3 durante la captura mediante FFmpeg/libmp3lame; no crean WAV local para capturas nuevas. La grabación es mono a 48 kHz y 128 kbps. Al ejecutar `bun run dev` o `bun run start`, se comprueba FFmpeg/ffprobe y, si faltan, se intenta instalarlos con Homebrew en macOS o WinGet en Windows. Se pueden indicar rutas propias mediante `MEETINGNOTES_FFMPEG_PATH` y `MEETINGNOTES_FFPROBE_PATH`. Los WAV fallidos de desarrollo pueden eliminarse, pero no reintentarse.
+
 **Objetivo:** convertir las decisiones vigentes de producto y tecnología en un plan verificable para implementar el backend local de v1.
 
 **Resultado esperado:** backend integrado Bun + Hono para macOS y Windows, con captura local, procesamiento con OpenAI, persistencia SQLite y API alineada con el alcance aprobado.
@@ -41,8 +43,8 @@ No se encontró una plantilla de planes aprobada. Se conserva este archivo y el 
 ## Hechos comprobables
 
 - El alcance exige aplicación local en macOS y Windows, historial SQLite, captura combinada, idioma es/en por reunión, consulta y edición de título/resumen/pendientes, eliminación manual y las reglas de retención de audio y transcripción del scope.
-- Las decisiones técnicas adoptan API Bun + Hono en `127.0.0.1:4174`, helper Swift/Core Audio en macOS, helper Python/PyAudioWPatch/WASAPI en Windows, `bun:sqlite` + `drizzle-orm/bun-sqlite`, migraciones SQL versionadas, `gpt-transcribe` por REST con segmentos de 20 MiB y solapamiento breve, y AI SDK + OpenAI para notas estructuradas.
-- El procesamiento corre en segundo plano con estado durable. El reintento es manual con el mismo `captureId`; no hay reintentos automáticos ni timeout propio por llamada. Al reiniciar, los estados `transcribing` o `summarizing` sin staging válido pasan a `failed`; con staging y WAV presente se descarta el staging y se conserva el audio; con staging y WAV ausente se finaliza la reunión.
+- Las decisiones técnicas adoptan API Bun + Hono en `127.0.0.1:4174`, helper Swift/Core Audio en macOS, helper Python/PyAudioWPatch/WASAPI en Windows, FFmpeg/libmp3lame para codificación MP3 directa, `bun:sqlite` + `drizzle-orm/bun-sqlite`, migraciones SQL versionadas, `gpt-transcribe` por REST y AI SDK + OpenAI para notas estructuradas.
+- El procesamiento corre en segundo plano con estado durable. El reintento es manual con el mismo `captureId`; no hay reintentos automáticos ni timeout propio por llamada. Al reiniciar, los estados `transcribing` o `summarizing` sin staging válido pasan a `failed`; con staging y audio presente se descarta el staging y se conserva el audio; con staging y audio ausente se finaliza la reunión.
 - Marco confirmó para esta implementación HTTP 202 en `POST /api/meetings`, sondeo por `GET /api/captures/{captureId}`, `meetingId` al completar, unicidad local por `captureId`, respuesta idempotente para solicitudes repetidas, staging temporal de notas nunca expuesto ni transcript y los orígenes exactos de SPA `http://127.0.0.1:5173` y `http://localhost:5173`. Estas aclaraciones están registradas en la sección 9 de `TECH_DESITIONS_MVP.md`.
 - Los estados adoptados son `starting → capturing → stopping → ready → transcribing → summarizing → completed`, con `failed` ante error. Las capturas fallidas se listan con `limit=20` por defecto, cursor opaco y `failureCode`; los errores usan `{ error: { code, message } }` sanitizado.
 - `meetingDate` y el borrado individual de un pendiente están excluidos por las decisiones técnicas. La transcripción no se persiste ni se expone.
@@ -86,7 +88,7 @@ Las aclaraciones de API, unicidad, reintentos, staging de resultado y origen loc
 - Cuentas de MeetingNotes, inicio de sesión, nube, SSO, sincronización entre computadoras o proveedores distintos de OpenAI.
 - Guardar/exponer transcripciones, eliminar automáticamente audio fallido o reuniones, guardar audio de éxito, añadir respaldos automáticos o cifrado propio.
 - `meetingDate`, eliminación individual de `ActionItem`, marcar pendientes como completados o categorías adicionales de notas.
-- Integrar los POCs como aplicaciones completas o copiar su tratamiento de WAVs, estado en memoria o limpieza de error.
+- Integrar los POCs como aplicaciones completas o copiar su estado en memoria o limpieza de error.
 - Publicar, crear remoto de GitHub o desplegar el backend.
 
 ## Contratos, datos y límites externos
@@ -108,7 +110,7 @@ El contrato ya excluye `meetingDate`, usa los estados adoptados y describe el fl
 |---|---|---|
 | `apps/api/` | Backend Bun + Hono de MN-08. | Implementación inicial terminada; queda verificar el runtime y los helpers por plataforma. |
 | `packages/contracts/` | Solo `.gitkeep`; no hay decisión de workspace o contrato compartido implementado. | Decidir en la etapa de contrato si se usa para tipos compartidos o se mantienen contratos por proceso; no asumir importaciones/estructura por inferencia. |
-| `tests/` | Solo `.gitkeep`; no hay suite integrada. | Añadir la validación aprobada que necesite el backend, sin afirmar que existe infraestructura ni agregar dependencias nuevas sin aprobación. |
+| `tests/` | Solo `.gitkeep`; no hay suite integrada. | Añadir validación del flujo MP3 cuando se solicite; mantener explícito que Windows requiere verificación en equipo Windows. |
 | POC de captura | Código Bun/Hono y helpers Swift/Python independientes. | Referencia para el protocolo helper/API; adaptación selectiva de captura al flujo durable y privado de v1. |
 | POC OpenAI | Código Bun con flujo macOS, transcripción y notas en memoria. | Referencia para formato de audio/OpenAI; adaptación necesaria para persistencia, estados, retención y AI SDK adoptado. |
 | `docs/api/API_CONTRACT.md` y `docs/api/FRONTEND_API_GUIDE.md` | Alineados con el procesamiento asíncrono adoptado. | Actualizados junto con la implementación; conectar la SPA cuando se implemente. |
@@ -116,9 +118,9 @@ El contrato ya excluye `meetingDate`, usa los estados adoptados y describe el fl
 
 ## Dependencias
 
-- Tecnologías adoptadas: Bun + Hono; Drizzle + SQL con SQLite local por computadora; `bun:sqlite` y `drizzle-orm/bun-sqlite`; Vercel AI SDK + Zod; OpenAI como proveedor.
+- Tecnologías adoptadas: Bun + Hono; Drizzle + SQL con SQLite local por computadora; `bun:sqlite` y `drizzle-orm/bun-sqlite`; Vercel AI SDK + Zod; OpenAI como proveedor; FFmpeg/libmp3lame y ffprobe como dependencias locales aprobadas para captura/transcripción MP3.
 - Decisiones técnicas registran `gpt-transcribe` para transcripción, `ai` + `@ai-sdk/openai` y `gpt-6.2-sol` para notas. `apps/api/package.json` fija esas dependencias y `apps/api/bun.lock` conserva la resolución.
-- No se propone tecnología ni dependencia nueva. Los POCs tienen lockfiles independientes y no autorizan crear un workspace raíz.
+- El addendum del 3 de diciembre autoriza FFmpeg/libmp3lame y ffprobe para este flujo. El arranque busca las herramientas disponibles y, si faltan, intenta instalarlas con el gestor local aprobado para cada plataforma: Homebrew o WinGet. No se agrega un paquete Bun ni un workspace raíz.
 - La clave OpenAI se configura solo en el servidor por el mecanismo local documentado en las decisiones; no se copia al navegador ni se incluye en el repositorio.
 
 ## Alternativas relevantes
@@ -147,7 +149,7 @@ El contrato ya excluye `meetingDate`, usa los estados adoptados y describe el fl
 
 1. El backend escucha solo en `127.0.0.1:4174`; la protección por origen local acordada evita solicitudes de páginas no autorizadas según el diseño aprobado.
 2. Una migración válida se aplica antes de aceptar solicitudes; un fallo de migración impide iniciar la API sin modificar datos de manera silenciosa.
-3. El inicio, estado y detención de captura funcionan con ambos helpers; si falta una fuente, el helper falla o el archivo WAV no está completo, no se procesa una captura parcial.
+3. El inicio, estado y detención de captura funcionan con ambos helpers; si falta una fuente, FFmpeg/libmp3lame no está disponible o el MP3 no está completo, no se procesa una captura parcial.
 4. El procesamiento usa el idioma de la reunión, valida la salida estructurada y crea como máximo una reunión local por `captureId`, incluso ante reenvíos concurrentes según la semántica acordada.
 5. La consulta muestra estados durables hasta `completed` o `failed`; después de reiniciar, un trabajo interrumpido sigue la recuperación adoptada y permite reintento manual con el mismo audio.
 6. En éxito se conservan reunión y pendientes y se borran las copias locales de audio y transcripción. En fallo se descarta la transcripción y se conserva el audio sin vencimiento automático hasta reintento o borrado manual.
@@ -158,9 +160,9 @@ El contrato ya excluye `meetingDate`, usa los estados adoptados y describe el fl
 
 ## Validación
 
-`bun run check` en `apps/api/` pasó. `bun run native:build:macos` se intentó, pero falló por incompatibilidad entre el toolchain Swift 6.4.0.34.1 y el SDK instalado Swift 6.4.0.31.4; también se bloqueó la caché de módulos fuera del workspace. No se ejecutaron pruebas, la migración en runtime ni llamadas a OpenAI. Windows requiere verificación en una máquina de ese sistema. No se usaron audios reales.
+La verificación registrada de `bun run check` y el intento de `bun run native:build:macos` corresponden a una revisión anterior al addendum de captura MP3 e instalación automática de FFmpeg. La compilación falló entonces por incompatibilidad entre el toolchain Swift 6.4.0.34.1 y el SDK instalado Swift 6.4.0.31.4; también se bloqueó la caché de módulos fuera del workspace. Este cambio no se ha compilado ni probado. No se ejecutaron comandos de validación, la migración en runtime ni llamadas a OpenAI en esta revisión. Windows requiere verificación en una máquina de ese sistema. No se usaron audios reales.
 
-La matriz pendiente debe cubrir entradas inválidas, límites del estado de captura, WAV incompleto, estados durable/reinicio, salida de IA inválida, idempotencia local, caída entre etapas, limpieza/retención, eliminación, cursores y filtrado de errores/logs. Las pruebas futuras con OpenAI no usarán reuniones reales ni enviarán datos fuera del flujo aprobado.
+La matriz pendiente debe cubrir entradas inválidas, límites del estado de captura, MP3 incompleto, eliminación de WAV fallidos de desarrollo sin reintento, estados durable/reinicio, salida de IA inválida, idempotencia local, caída entre etapas, limpieza/retención, eliminación, cursores y filtrado de errores/logs. Las pruebas futuras con OpenAI no usarán reuniones reales ni enviarán datos fuera del flujo aprobado.
 
 ## Riesgos y mitigaciones
 
@@ -181,4 +183,4 @@ La reversión de este documento es restaurar una versión previa de MN-08. Para 
 
 Marco aprobó MN-08 el 25 de noviembre de 2026 cuando pidió dejar aprobado únicamente el plan. En una instrucción posterior pidió explícitamente implementar MN-08; esa autorización inicia el trabajo dentro del alcance vigente, sin ampliar v1 ni autorizar publicación o despliegue.
 
-Durante la implementación se fijan y documentan los tipos y la nullabilidad del esquema, el orden y cursor de historial y el catálogo de errores. El staging temporal y la recuperación acordados se implementan sin exponer resultados antes de borrar el WAV. La revisión pendiente de Ronald no se atribuye como aprobada y no se usarán reuniones reales para verificar el flujo. La captura en Windows requiere verificación en un equipo Windows; la revisión desde macOS no acredita ese funcionamiento.
+Durante la implementación se fijan y documentan los tipos y la nullabilidad del esquema, el orden y cursor de historial y el catálogo de errores. El staging temporal y la recuperación acordados se implementan sin exponer resultados antes de borrar el audio. La revisión pendiente de Ronald no se atribuye como aprobada y no se usarán reuniones reales para verificar el flujo. La captura en Windows requiere verificación en un equipo Windows; la revisión desde macOS no acredita ese funcionamiento.

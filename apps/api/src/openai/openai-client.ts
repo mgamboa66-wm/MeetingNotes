@@ -1,7 +1,7 @@
 import { Output, generateText } from 'ai'
 import { createOpenAI } from '@ai-sdk/openai'
 import { z } from 'zod'
-import { createWavSegments } from '../captures/wav'
+import { createAudioSegments, type AudioInfo } from '../captures/audio'
 import { AppError } from '../http/errors'
 import { generatedNotesSchema, type GeneratedNotes } from './notes-schema'
 
@@ -16,16 +16,14 @@ export class OpenAiClient {
     return Boolean(this.apiKey)
   }
 
-  async transcribe(path: string): Promise<string> {
+  async transcribe(path: string, audioInfo: AudioInfo): Promise<string> {
     this.requireKey()
     const transcripts: string[] = []
-    let index = 0
-    for await (const segment of createWavSegments(path)) {
-      index += 1
+    for await (const segment of createAudioSegments(path, audioInfo)) {
       const form = new FormData()
       form.set('model', TRANSCRIPTION_MODEL)
       form.set('response_format', 'json')
-      form.set('file', new File([segment], `meeting-segment-${index}.wav`, { type: 'audio/wav' }))
+      form.set('file', new File([segment.blob], segment.fileName, { type: segment.contentType }))
       let response: Response
       try {
         response = await fetch(TRANSCRIPTION_ENDPOINT, {

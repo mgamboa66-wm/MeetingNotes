@@ -2,13 +2,15 @@ import CoreAudio
 import Foundation
 import Darwin
 
+signal(SIGPIPE, SIG_IGN)
+
 struct CaptureFailure: Error, CustomStringConvertible {
     let description: String
 }
 
 struct RecordingSummary {
     let fileName: String
-    let bytes: UInt32
+    let bytes: UInt64
 }
 
 func checkStatus(_ status: OSStatus, action: String) throws {
@@ -26,23 +28,69 @@ func emit(_ payload: [String: Any]) {
     fflush(stdout)
 }
 
-private extension Data {
-    mutating func appendLittleEndian<T: FixedWidthInteger>(_ value: T) {
-        var littleEndianValue = value.littleEndian
-        append(Swift.withUnsafeBytes(of: &littleEndianValue) { Data($0) })
-    }
-}
-
-final class WaveFileWriter {
+final class Mp3FileWriter {
     private let url: URL
-    private let sampleRate: UInt32
-    private var handle: FileHandle
+    private let process: Process
+    private let inputPipe: Pipe
     private var isClosed = false
-    private(set) var dataBytes: UInt32 = 0
 
-    init(url: URL, sampleRate: UInt32) throws {
+    static func executablePath() throws -> String {
+        let environment = ProcessInfo.processInfo.environment
+        let configured = environment["MEETINGNOTES_FFMPEG_PATH"]?.trimmingCharacters(in: .whitespacesAndNewlines)
+        let candidates = [configured].compactMap { $0 } + (environment["PATH"] ?? "").split(separator: ":").map {
+            URL(fileURLWithPath: String($0), isDirectory: true).appendingPathComponent("ffmpeg").path
+        }
+        guard let path = candidates.first(where: { FileManager.default.isExecutableFile(atPath: $0) }) else {
+            throw CaptureFailure(description: "Instala FFmpeg con el codificador libmp3lame y agrégalo al PATH.")
+        }
+        let ffprobeCandidates = [environment["MEETINGNOTES_FFPROBE_PATH"]].compactMap { $0 } + [
+            URL(fileURLWithPath: path).deletingLastPathComponent().appendingPathComponent("ffprobe").path,
+        ] + (environment["PATH"] ?? "").split(separator: ":").map {
+            URL(fileURLWithPath: String($0), isDirectory: true).appendingPathComponent("ffprobe").path
+        }
+        guard let ffprobePath = ffprobeCandidates.first(where: { FileManager.default.isExecutableFile(atPath: $0) }) else {
+            throw CaptureFailure(description: "Instala ffprobe junto con FFmpeg y agrégalo al PATH.")
+        }
+        let ffprobe = Process()
+        ffprobe.executableURL = URL(fileURLWithPath: ffprobePath)
+        ffprobe.arguments = ["-version"]
+        ffprobe.standardInput = FileHandle.nullDevice
+        ffprobe.standardOutput = FileHandle.nullDevice
+        ffprobe.standardError = FileHandle.nullDevice
+        do {
+            try ffprobe.run()
+        } catch {
+            throw CaptureFailure(description: "No se pudo iniciar ffprobe.")
+        }
+        ffprobe.waitUntilExit()
+        guard ffprobe.terminationStatus == 0 else {
+            throw CaptureFailure(description: "No se pudo iniciar ffprobe.")
+        }
+        let probe = Process()
+        let output = Pipe()
+        probe.executableURL = URL(fileURLWithPath: path)
+        probe.arguments = ["-hide_banner", "-encoders"]
+        probe.standardInput = FileHandle.nullDevice
+        probe.standardOutput = output
+        probe.standardError = FileHandle.nullDevice
+        do {
+            try probe.run()
+        } catch {
+            throw CaptureFailure(description: "No se pudo iniciar FFmpeg.")
+        }
+        let encoderList = output.fileHandleForReading.readDataToEndOfFile()
+        probe.waitUntilExit()
+        guard
+            probe.terminationStatus == 0,
+            String(data: encoderList, encoding: .utf8)?.contains("libmp3lame") == true
+        else {
+            throw CaptureFailure(description: "La instalación de FFmpeg no incluye el codificador MP3 libmp3lame.")
+        }
+        return path
+    }
+
+    init(url: URL, sampleRate: UInt32, ffmpegPath: String) throws {
         self.url = url
-        self.sampleRate = sampleRate
         try FileManager.default.createDirectory(
             at: url.deletingLastPathComponent(),
             withIntermediateDirectories: true
@@ -50,54 +98,68 @@ final class WaveFileWriter {
         guard FileManager.default.createFile(atPath: url.path, contents: nil) else {
             throw CaptureFailure(description: "No se pudo crear el archivo de grabación.")
         }
-        handle = try FileHandle(forWritingTo: url)
-        try handle.write(contentsOf: Self.header(sampleRate: sampleRate, dataBytes: 0))
+
+        let process = Process()
+        let inputPipe = Pipe()
+        process.executableURL = URL(fileURLWithPath: ffmpegPath)
+        process.arguments = [
+            "-hide_banner", "-loglevel", "error", "-y",
+            "-f", "s16le", "-ar", String(sampleRate), "-ac", "1", "-i", "pipe:0",
+            "-vn", "-codec:a", "libmp3lame", "-b:a", "128k",
+            "-ar", "48000", "-ac", "1", "-map_metadata", "-1",
+            "-f", "mp3", url.path,
+        ]
+        process.standardInput = inputPipe
+        process.standardOutput = FileHandle.nullDevice
+        process.standardError = FileHandle.nullDevice
+        do {
+            try process.run()
+        } catch {
+            try? FileManager.default.removeItem(at: url)
+            throw CaptureFailure(description: "No se pudo iniciar el codificador MP3.")
+        }
+        self.process = process
+        self.inputPipe = inputPipe
     }
 
     func append(_ samples: [Int16]) throws {
         guard !samples.isEmpty else { return }
-        let byteCount = samples.count * MemoryLayout<Int16>.stride
-        guard byteCount <= Int(UInt32.max - 44 - dataBytes) else {
-            throw CaptureFailure(description: "La grabación excedió el tamaño máximo de WAV PCM.")
-        }
         let data = samples.withUnsafeBytes { Data($0) }
-        try handle.write(contentsOf: data)
-        dataBytes += UInt32(byteCount)
+        guard !isClosed, process.isRunning else {
+            throw CaptureFailure(description: "El codificador MP3 dejó de estar disponible durante la captura.")
+        }
+        do {
+            try inputPipe.fileHandleForWriting.write(contentsOf: data)
+        } catch {
+            throw CaptureFailure(description: "No se pudo escribir el audio en el codificador MP3.")
+        }
     }
 
-    func finish() throws -> UInt32 {
-        try handle.seek(toOffset: 0)
-        try handle.write(contentsOf: Self.header(sampleRate: sampleRate, dataBytes: dataBytes))
-        try handle.close()
+    func finish() throws -> UInt64 {
+        guard !isClosed else { throw CaptureFailure(description: "El archivo MP3 ya estaba cerrado.") }
+        try inputPipe.fileHandleForWriting.close()
         isClosed = true
-        return dataBytes + 44
+        process.waitUntilExit()
+        guard process.terminationStatus == 0 else {
+            throw CaptureFailure(description: "FFmpeg no pudo finalizar el archivo MP3.")
+        }
+        let attributes = try FileManager.default.attributesOfItem(atPath: url.path)
+        guard let size = (attributes[.size] as? NSNumber)?.uint64Value, size > 0 else {
+            throw CaptureFailure(description: "FFmpeg no generó un archivo MP3 válido.")
+        }
+        return size
     }
 
     func discard() throws {
         if !isClosed {
-            try? handle.close()
+            try? inputPipe.fileHandleForWriting.close()
             isClosed = true
+            if process.isRunning { process.terminate() }
+            process.waitUntilExit()
         }
         if FileManager.default.fileExists(atPath: url.path) {
             try FileManager.default.removeItem(at: url)
         }
-    }
-
-    private static func header(sampleRate: UInt32, dataBytes: UInt32) -> Data {
-        var header = Data()
-        header.append(contentsOf: Array("RIFF".utf8))
-        header.appendLittleEndian(36 + dataBytes)
-        header.append(contentsOf: Array("WAVEfmt ".utf8))
-        header.appendLittleEndian(UInt32(16))
-        header.appendLittleEndian(UInt16(1)) // PCM
-        header.appendLittleEndian(UInt16(1)) // Mono
-        header.appendLittleEndian(sampleRate)
-        header.appendLittleEndian(sampleRate * 2) // byte rate: mono, 16-bit
-        header.appendLittleEndian(UInt16(2)) // block alignment
-        header.appendLittleEndian(UInt16(16))
-        header.append(contentsOf: Array("data".utf8))
-        header.appendLittleEndian(dataBytes)
-        return header
     }
 }
 
@@ -105,12 +167,12 @@ final class BoundedRecordingWriter {
     private let queue = DispatchQueue(label: "local.meetingnotes.recording.writer", qos: .utility)
     private let availableSlots = DispatchSemaphore(value: 12)
     private let stateLock = NSLock()
-    private var writer: WaveFileWriter?
+    private var writer: Mp3FileWriter?
     private var recording = false
     private var failureMessage: String?
 
-    init(url: URL, sampleRate: UInt32) throws {
-        let writer = try WaveFileWriter(url: url, sampleRate: sampleRate)
+    init(url: URL, sampleRate: UInt32, ffmpegPath: String) throws {
+        let writer = try Mp3FileWriter(url: url, sampleRate: sampleRate, ffmpegPath: ffmpegPath)
         self.writer = writer
         recording = true
     }
@@ -139,7 +201,7 @@ final class BoundedRecordingWriter {
         }
     }
 
-    func finish() throws -> UInt32 {
+    func finish() throws -> UInt64 {
         stateLock.lock()
         recording = false
         stateLock.unlock()
@@ -198,6 +260,7 @@ final class SystemAudioCapture {
     private var started = false
 
     func start(recordingsDirectory: URL) throws -> String {
+        let ffmpegPath = try Mp3FileWriter.executablePath()
         try FileManager.default.createDirectory(
             at: recordingsDirectory,
             withIntermediateDirectories: true
@@ -260,7 +323,8 @@ final class SystemAudioCapture {
         recordingURL = url
         recordingWriter = try BoundedRecordingWriter(
             url: url,
-            sampleRate: UInt32(streamFormat.mSampleRate.rounded())
+            sampleRate: UInt32(streamFormat.mSampleRate.rounded()),
+            ffmpegPath: ffmpegPath
         )
 
         try checkStatus(
@@ -478,7 +542,7 @@ final class SystemAudioCapture {
         formatter.locale = Locale(identifier: "en_US_POSIX")
         formatter.dateFormat = "yyyy-MM-dd_HH-mm-ss"
         let suffix = UUID().uuidString.prefix(8).lowercased()
-        return "MeetingNotes-\(formatter.string(from: Date()))-\(suffix).wav"
+        return "MeetingNotes-\(formatter.string(from: Date()))-\(suffix).mp3"
     }
 }
 

@@ -1,6 +1,6 @@
 import { z } from 'zod'
 
-const filenameSchema = z.string().regex(/^MeetingNotes-\d{4}-\d{2}-\d{2}_\d{2}-\d{2}-\d{2}-[a-f0-9]{8}\.wav$/)
+const filenameSchema = z.string().regex(/^MeetingNotes-\d{4}-\d{2}-\d{2}_\d{2}-\d{2}-\d{2}-[a-f0-9]{8}\.mp3$/)
 
 export const helperEventSchema = z.discriminatedUnion('type', [
   z.object({ type: z.literal('ready'), fileName: filenameSchema }).strict(),

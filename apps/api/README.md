@@ -8,11 +8,11 @@ Desde esta carpeta:
 
 1. Instala las dependencias de este backend con `bun install`.
 2. Copia `.env.example` a `.env` y agrega `OPENAI_API_KEY` para probar el procesamiento con OpenAI. La clave solo se lee en el servidor.
-3. Ejecuta `bun run dev`. El comando prepara el helper correspondiente y después inicia la API:
+3. Ejecuta `bun run dev` (o `bun run start`). Antes de iniciar la API, MeetingNotes busca FFmpeg con `libmp3lame` y ffprobe. Si no están disponibles, intenta instalarlos con Homebrew en macOS o WinGet en Windows; la primera instalación requiere conexión a internet y WinGet puede pedir aceptar sus acuerdos. Puedes indicar ejecutables propios con `MEETINGNOTES_FFMPEG_PATH` y `MEETINGNOTES_FFPROBE_PATH`. Si falta el gestor de paquetes, la API inicia sin captura y muestra cómo resolverlo. Después prepara el helper correspondiente:
    - macOS: compila el helper Swift en cada inicio (requiere macOS 14.2 o posterior y las herramientas de desarrollo de Apple).
    - Windows: crea `native/windows/.venv` e instala la dependencia fijada si hace falta. Se requiere Python 3.11 de 64 bits, el lanzador `py` y conexión a internet la primera vez.
 
-Si la preparación del helper falla, el servidor API aun así inicia para permitir probar endpoints que no requieren captura; la captura devolverá su estado `failed` con un código de error. Para compilar o preparar el helper manualmente siguen disponibles `bun run native:build:macos` y `bun run native:install:windows`.
+Si la preparación de FFmpeg o del helper falla, el servidor API aun así inicia para permitir probar endpoints que no requieren captura; la captura devolverá su estado `failed` con un código de error. En Windows, la preparación automática también crea el entorno Python e instala PyAudioWPatch. Para preparar el helper manualmente siguen disponibles `bun run native:build:macos` y `bun run native:install:windows`.
 
 Las migraciones SQL versionadas de Drizzle se aplican automáticamente antes de escuchar solicitudes. Una migración fallida impide el arranque. La base y el audio reintentable se guardan bajo `~/Library/Application Support/MeetingNotes/` en macOS y `%LOCALAPPDATA%/MeetingNotes/` en Windows.
 
@@ -20,7 +20,7 @@ Las migraciones SQL versionadas de Drizzle se aplican automáticamente antes de 
 
 La API exige `Origin` exactamente igual a `http://127.0.0.1:5173` o `http://localhost:5173`, también en health. El cliente frontend debe usar el proxy local de Vite para `/api`. El host de escucha no es configurable y no expone la API a la red.
 
-La captura genera una única pista mono WAV PCM de 16 bits. El procesamiento se inicia con `POST /api/meetings`, responde 202 y se consulta por `GET /api/captures/{captureId}`. El resumen y los pendientes se guardan primero en staging interno; después se borra el WAV y una transacción SQLite publica la reunión. La transcripción permanece en memoria y nunca se guarda. Si falla el procesamiento se conserva el WAV para reintento manual o eliminación.
+Los helpers envían PCM mono a FFmpeg durante la captura y guardan directamente una pista MP3 mono a 48 kHz y 128 kbps; no crean WAV local para capturas nuevas. El procesamiento se inicia con `POST /api/meetings`, responde 202 y se consulta por `GET /api/captures/{captureId}`. El resumen y los pendientes se guardan primero en staging interno; después se borra el audio y una transacción SQLite publica la reunión. La transcripción permanece en memoria y nunca se guarda. Si falla el procesamiento, se conserva el MP3 para reintento manual o eliminación. Los WAV fallidos de desarrollo que ya existan se pueden eliminar, pero no reintentar.
 
 No se escriben claves, audio, transcripciones, prompts, rutas locales ni errores crudos del proveedor en logs o respuestas.
 

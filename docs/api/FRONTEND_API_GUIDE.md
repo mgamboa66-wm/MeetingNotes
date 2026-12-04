@@ -152,7 +152,7 @@ El cliente debe basarse en códigos estables, no en texto libre. No mostrar erro
 - Deshabilitar acciones duplicadas mientras captura o procesa. El backend debe permitir un nuevo intento con el mismo **captureId** tras un fallo.
 - Detener el sondeo al llegar a `completed` o `failed`; en `completed`, consultar la reunión usando `meetingId`.
 - La API acepta solo los orígenes `http://127.0.0.1:5173` y `http://localhost:5173`; rechaza origen ausente o diferente. El frontend usa el proxy local de Vite para `/api`.
-- El resultado estructurado puede quedar temporalmente en SQLite, no visible por API, mientras se elimina el WAV. Nunca se conserva la transcripción. Si el borrado posterior al procesamiento falla, el audio permanece reintentable. Si falla el borrado al cancelar una captura, el audio permanece disponible únicamente para eliminación manual y no puede procesarse.
+- El resultado estructurado puede quedar temporalmente en SQLite, no visible por API, mientras se elimina el audio. Nunca se conserva la transcripción. Si el borrado posterior al procesamiento falla, el audio permanece reintentable. Si falla el borrado al cancelar una captura, el audio permanece disponible únicamente para eliminación manual y no puede procesarse. Las capturas nuevas usan MP3; WAV fallidos de desarrollo pueden aparecer solo para eliminación manual, no para reintento.
 - No escribir audio, transcripciones, claves de proveedor ni respuestas sensibles en logs del navegador.
 - Mostrar el diálogo de recordatorio antes de iniciar cada captura. La confirmación no comprueba por sí misma el consentimiento de participantes.
 - No hay cuentas, login ni sincronización en v1. El historial es local a cada computadora.

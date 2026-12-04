@@ -1,7 +1,11 @@
 import { join } from 'node:path'
-import { prepareWindowsCapture, runInherited } from './platform'
+import { prepareFfmpeg, prepareWindowsCapture, runInherited } from './platform'
 
 const apiDirectory = join(import.meta.dir, '..')
+const ffmpegCode = await prepareFfmpeg(apiDirectory)
+if (ffmpegCode !== 0) {
+  process.stderr.write('La API arrancará, pero la captura MP3 no estará disponible hasta preparar FFmpeg y ffprobe.\n')
+}
 
 if (process.platform === 'darwin') {
   process.stdout.write('Compilando el helper de captura para macOS…\n')

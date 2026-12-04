@@ -320,12 +320,12 @@ Sin imponer estructura de carpetas, se recomienda separar estas responsabilidade
 - **Casos de uso:** iniciar, detener o cancelar captura, crear o reintentar una reunión desde una captura, listar y eliminar capturas fallidas, consultar, editar y eliminar reuniones, y editar pendientes.
 - **Puertos:** captura local, transcripción, generación de notas y repositorios SQL.
 - **Adaptadores:** componentes nativos de macOS y Windows, OpenAI y Drizzle/SQLite. Los casos de uso dependen de interfaces y no directamente de adaptadores.
-- **IA y validación:** usar el Vercel AI SDK (ai) y Zod, según el stack aprobado. La integración concreta para transcripción de audio con OpenAI debe confirmarse al implementar; no se presupone una dependencia adicional.
+- **IA, audio y validación:** Vercel AI SDK (ai) y Zod validan las notas. Los helpers codifican directamente MP3 con FFmpeg/libmp3lame; ffprobe valida y mide el archivo antes de transcribirlo. El arranque busca FFmpeg/ffprobe y, si faltan, intenta instalarlos con Homebrew en macOS o WinGet en Windows. También se aceptan rutas configuradas con `MEETINGNOTES_FFMPEG_PATH` y `MEETINGNOTES_FFPROBE_PATH`.
 - **Validación de límites:** Zod valida payloads HTTP y las salidas estructuradas antes de persistirlas.
-- **Finalización durable:** el resumen y los pendientes pueden mantenerse temporalmente en SQLite mientras se confirma el borrado del WAV. Este resultado no se expone por API y no incluye transcripción. Si la API reinicia y el WAV ya no existe, finaliza la reunión desde ese resultado; si el WAV existe, descarta el resultado temporal y marca la captura `failed`.
+- **Finalización durable:** el resumen y los pendientes pueden mantenerse temporalmente en SQLite mientras se confirma el borrado del audio local. Este resultado no se expone por API y no incluye transcripción. Si la API reinicia y el audio ya no existe, finaliza la reunión desde ese resultado; si el audio existe, descarta el resultado temporal y marca la captura `failed`.
 - **Origen del navegador:** solo se aceptan `Origin` exactos `http://127.0.0.1:5173` y `http://localhost:5173`. Se rechaza `Origin` ausente o distinto. El frontend usa el proxy local de Vite para las rutas `/api`; la API no expone CORS abierto.
 
-Esto separa responsabilidades y permite cambiar adaptadores sin alterar el contrato HTTP. No fija versiones ni añade dependencias fuera del stack técnico aprobado.
+Esto separa responsabilidades y permite cambiar adaptadores sin alterar el contrato HTTP. No fija versiones de dependencias Bun; FFmpeg/libmp3lame y ffprobe son la excepción local aprobada para captura MP3.
 
 ## 6. Relación con los POCs y decisiones de implementación
 
@@ -340,10 +340,10 @@ La cuenta de OpenAI usará sus controles vigentes. Borrar una copia local no eli
 Los códigos sanitizados que el API expone en `failureCode` son:
 
 - `CAPTURE_UNAVAILABLE`, `CAPTURE_FAILED`, `CAPTURE_INTERRUPTED`: el helper no pudo iniciar o confirmar una captura completa.
-- `AUDIO_INVALID`, `AUDIO_MISSING`: el WAV no cumple el formato esperado o ya no está disponible.
+- `AUDIO_INVALID`, `AUDIO_MISSING`: el audio no cumple el formato esperado o ya no está disponible.
 - `OPENAI_UNAVAILABLE`, `OPENAI_REJECTED`, `TRANSCRIPTION_INVALID`, `SUMMARY_INVALID`: falló la dependencia o la validación de su resultado.
-- `AUDIO_CLEANUP_FAILED`: las notas estaban listas, pero no se pudo borrar el WAV; se descarta el staging, la captura queda fallida y el audio se conserva.
-- `CANCEL_CLEANUP_FAILED`: no se pudo borrar el WAV parcial después de aceptar la cancelación; la captura pasa a `failed`, se conserva para eliminación manual y no permite iniciar procesamiento.
+- `AUDIO_CLEANUP_FAILED`: las notas estaban listas, pero no se pudo borrar el audio; se descarta el staging, la captura queda fallida y el audio se conserva.
+- `CANCEL_CLEANUP_FAILED`: no se pudo borrar el MP3 parcial después de aceptar la cancelación; la captura pasa a `failed`, se conserva para eliminación manual y no permite iniciar procesamiento.
 - `PROCESSING_FAILED`: error local no clasificado durante el procesamiento.
 
 Los códigos no incluyen mensajes del proveedor, rutas, audio, transcripción ni datos de la reunión. `GET /api/captures/{captureId}` incluye `failureCode` y `failedAt` para una captura fallida.
