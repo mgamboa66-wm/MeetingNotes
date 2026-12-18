@@ -7,10 +7,12 @@ import { NativeCapture } from './captures/native-capture'
 import type { CaptureRow, OutputLanguage } from './db/schema'
 import { Repository, type ActionItemResult, type Cursor, type MeetingResult, type StagedResult } from './db/repository'
 import { AppError } from './http/errors'
+import { classifyHelperDiagnostic, diagnostics } from './diagnostics/log'
 import { decodeCursor, encodeCursor } from './http/cursor'
 import {
   acceptedProcessingSchema,
   captureStateSchema,
+  debugDiagnosticsSchema,
   failedCapturesSchema,
   meetingDetailsSchema,
   meetingListSchema,
@@ -53,6 +55,8 @@ export class MeetingNotesService {
   private readonly config: AppConfig
 
   async recoverOnStartup() {
+    const recoveryStartedAt = Date.now()
+    diagnostics.record({ severity: 'info', subsystem: 'startup', event: 'recovery.started', message: 'Se inició la recuperación del estado local.' })
     const now = Date.now()
     const interrupted = this.repository.listCapturesByStatuses(['starting', 'capturing', 'stopping'])
     for (const capture of interrupted) {
@@ -107,6 +111,7 @@ export class MeetingNotesService {
     }
 
     await this.removeOrphanAudio()
+    diagnostics.record({ severity: 'info', subsystem: 'startup', event: 'recovery.completed', message: 'Terminó la recuperación del estado local.', durationMs: Date.now() - recoveryStartedAt })
   }
 
   async startCapture() {
@@ -116,6 +121,7 @@ export class MeetingNotesService {
     }
     const captureId = `cap_${randomUUID()}`
     const now = Date.now()
+    diagnostics.record({ severity: 'info', subsystem: 'capture', event: 'capture.start.requested', message: 'Se solicitó iniciar una captura.', captureId })
     this.repository.createCapture(captureId, now)
     this.activeCaptureId = captureId
     try {
@@ -123,12 +129,14 @@ export class MeetingNotesService {
         this.config.failedAudioDirectory,
         (event) => this.onHelperEvent(captureId, event),
         (session, exitCode) => this.onHelperExit(captureId, session, exitCode),
+        captureId,
       )
     } catch {
       this.activeCaptureId = null
       this.repository.updateCapture(captureId, {
         status: 'failed', failedAt: Date.now(), updatedAt: Date.now(), failureCode: 'CAPTURE_UNAVAILABLE',
       })
+      diagnostics.record({ severity: 'error', subsystem: 'capture', event: 'capture.helper.spawn_failed', message: 'No se pudo iniciar el proceso auxiliar de captura.', code: 'CAPTURE_UNAVAILABLE', phase: 'helper_spawn', captureId })
     }
     const capture = this.requireCapture(captureId)
     return captureStateSchema.parse(this.captureDto(capture))
@@ -143,6 +151,7 @@ export class MeetingNotesService {
       status: 'stopping', cancelRequestedAt: null, failureCode: null, updatedAt: Date.now(),
     })
     if (!claimed) throw new AppError(409, 'CAPTURE_NOT_READY', 'La captura cambió mientras se detenía.')
+    diagnostics.record({ severity: 'info', subsystem: 'capture', event: 'capture.stop.requested', message: 'Se solicitó detener la captura.', captureId })
     if (this.activeCaptureId !== captureId) {
       await this.markCaptureFailure(captureId, 'CAPTURE_INTERRUPTED', true)
     } else {
@@ -171,6 +180,7 @@ export class MeetingNotesService {
 
     const stopping = this.requireCapture(captureId)
     const accepted = captureStateSchema.parse(this.captureDto(stopping))
+    diagnostics.record({ severity: 'info', subsystem: 'capture', event: 'capture.cancel.requested', message: 'Se solicitó cancelar la captura y descartar el audio parcial.', captureId })
 
     if (this.activeCaptureId === captureId) {
       void this.nativeCapture.cancel()
@@ -212,9 +222,11 @@ export class MeetingNotesService {
       if (staged && !present) {
         try {
           this.repository.finishStaged(capture, Date.now())
+          diagnostics.record({ severity: 'info', subsystem: 'database', event: 'processing.finalization.recovered', message: 'Se finalizó el resultado estructurado pendiente durante la consulta.', captureId, phase: 'database_commit' })
           capture = this.requireCapture(captureId)
         } catch {
           // Keep staging private; a later poll or process restart can retry the transaction.
+          diagnostics.record({ severity: 'warning', subsystem: 'database', event: 'processing.finalization.deferred', message: 'La finalización sigue pendiente para una consulta posterior o un reinicio.', code: 'FINALIZATION_PENDING', captureId, phase: 'database_commit' })
           capture = this.requireCapture(captureId)
         }
       } else if (!staged && !this.processingCaptureIds.has(captureId)) {
@@ -273,6 +285,26 @@ export class MeetingNotesService {
       }
     }
     this.repository.deleteCapture(captureId)
+    diagnostics.record({ severity: 'info', subsystem: 'capture', event: 'capture.failed_audio.deleted', message: 'Se eliminó manualmente una captura fallida.', captureId })
+  }
+
+  debugDiagnostics() {
+    return debugDiagnosticsSchema.parse({
+      runtime: {
+        platform: process.platform,
+        bunVersion: Bun.version,
+        openAiConfigured: this.openAi.configured,
+        ffmpegPathConfigured: Boolean(Bun.env.MEETINGNOTES_FFMPEG_PATH?.trim()),
+        ffprobePathConfigured: Boolean(Bun.env.MEETINGNOTES_FFPROBE_PATH?.trim()),
+        capture: this.nativeCapture.runtimeSummary(),
+      },
+      events: diagnostics.list(),
+    })
+  }
+
+  clearDebugDiagnostics() {
+    diagnostics.clear()
+    diagnostics.record({ severity: 'info', subsystem: 'startup', event: 'diagnostics.cleared', message: 'Se limpió el registro temporal de diagnóstico.' })
   }
 
   async startProcessing(input: { captureId: string; outputLanguage: OutputLanguage; title?: string }) {
@@ -323,8 +355,11 @@ export class MeetingNotesService {
       throw new AppError(409, 'CONFLICT', 'La captura cambió mientras se iniciaba el procesamiento.')
     }
     this.processingCaptureIds.add(capture.id)
+    diagnostics.record({ severity: 'info', subsystem: 'processing', event: 'processing.accepted', message: 'Se aceptó el procesamiento de la captura.', code: 'transcribing', captureId: capture.id })
     void (async () => {
-      try { await this.processCapture(capture.id) } catch {
+      try { await this.processCapture(capture.id) } catch (error) {
+        const failureCode = error instanceof AppError ? error.code : 'PROCESSING_FAILED'
+        diagnostics.record({ severity: 'error', subsystem: 'processing', event: 'processing.background_failed', message: 'El trabajo asíncrono terminó con un error no recuperado por su etapa interna.', code: failureCode, captureId: capture.id, phase: 'background_workflow' })
         await this.markProcessingFailure(capture.id, 'PROCESSING_FAILED').catch(() => undefined)
       } finally {
         this.processingCaptureIds.delete(capture.id)
@@ -384,12 +419,27 @@ export class MeetingNotesService {
     if (!capture || !capture.audioFilename || !capture.outputLanguage) return
     const outputLanguage = capture.outputLanguage
     const audioPath = this.audioPath(capture.audioFilename)
+    let phase = 'audio_validation'
+    const startedAt = Date.now()
+    let phaseStartedAt = startedAt
+    diagnostics.record({ severity: 'info', subsystem: 'processing', event: 'processing.started', message: 'Se inició la validación y el procesamiento del audio local.', captureId, phase })
     try {
       const audioInfo = await inspectAudio(audioPath)
+      diagnostics.record({ severity: 'info', subsystem: 'processing', event: 'processing.audio_validated', message: 'El archivo de audio pasó la validación.', captureId, phase, durationMs: Date.now() - phaseStartedAt })
+      phase = 'transcription'
+      phaseStartedAt = Date.now()
+      diagnostics.record({ severity: 'info', subsystem: 'provider', event: 'processing.transcription.started', message: 'Se inició la transcripción con OpenAI.', captureId, phase })
       const transcript = await this.openAi.transcribe(audioPath, audioInfo)
+      diagnostics.record({ severity: 'info', subsystem: 'provider', event: 'processing.transcription.completed', message: 'Terminó la transcripción; el texto permanece en memoria.', captureId, phase, durationMs: Date.now() - phaseStartedAt })
+      phase = 'state_transition_to_summary'
+      phaseStartedAt = Date.now()
       this.repository.updateCapture(captureId, { status: 'summarizing', updatedAt: Date.now() })
       capture = this.requireCapture(captureId)
+      phase = 'summary_generation'
+      phaseStartedAt = Date.now()
+      diagnostics.record({ severity: 'info', subsystem: 'provider', event: 'processing.summary.started', message: 'Se inició la generación estructurada de notas con OpenAI.', captureId, phase })
       const notes = await this.openAi.generateNotes(transcript, outputLanguage)
+      diagnostics.record({ severity: 'info', subsystem: 'provider', event: 'processing.summary.completed', message: 'OpenAI devolvió notas que pasaron la validación estructurada.', captureId, phase, durationMs: Date.now() - phaseStartedAt })
       const staged: StagedResult = {
         summary: notes.summary,
         actionItems: notes.actionItems.map((item) => ({
@@ -398,40 +448,65 @@ export class MeetingNotesService {
           dueDateText: item.dueDateText,
         })),
       }
+      phase = 'database_staging'
+      phaseStartedAt = Date.now()
+      diagnostics.record({ severity: 'info', subsystem: 'database', event: 'processing.staging.started', message: 'Se están guardando temporalmente el resumen y los pendientes validados.', captureId, phase })
       this.repository.putStaging(captureId, staged, Date.now())
 
+      phase = 'audio_cleanup'
+      diagnostics.record({ severity: 'info', subsystem: 'filesystem', event: 'processing.staging.saved', message: 'Se guardó temporalmente el resultado estructurado antes de limpiar el audio.', captureId, phase: 'database_staging', durationMs: Date.now() - phaseStartedAt })
+      phaseStartedAt = Date.now()
       try { await rm(audioPath) } catch (error) {
         if (!isMissingFile(error)) {
           if (await fileExists(audioPath)) {
             this.repository.discardStaging(captureId)
             await this.markProcessingFailure(captureId, 'AUDIO_CLEANUP_FAILED')
+            diagnostics.record({ severity: 'error', subsystem: 'filesystem', event: 'processing.audio_cleanup.failed', message: 'No se pudo borrar el audio local después de generar las notas.', code: 'AUDIO_CLEANUP_FAILED', captureId, phase })
             return
           }
         }
       }
+      diagnostics.record({ severity: 'info', subsystem: 'filesystem', event: 'processing.audio_cleanup.completed', message: 'Se confirmó la ausencia del audio local antes de publicar las notas.', captureId, phase, durationMs: Date.now() - phaseStartedAt })
 
       try {
         this.repository.finishStaged(this.requireCapture(captureId), Date.now())
       } catch {
         // Keep the private staging row so the next status poll or restart can finish atomically.
+        diagnostics.record({ severity: 'warning', subsystem: 'database', event: 'processing.finalization.deferred', message: 'La finalización quedó pendiente para la siguiente consulta o reinicio.', code: 'FINALIZATION_PENDING', captureId, phase: 'database_commit' })
+        return
       }
+      diagnostics.record({ severity: 'info', subsystem: 'processing', event: 'processing.completed', message: 'Terminó el procesamiento y se publicaron las notas.', captureId, durationMs: Date.now() - startedAt })
     } catch (error) {
       const staged = this.repository.getStaging(captureId)
       if (staged) {
         const current = this.repository.findCapture(captureId)
         const audioPresent = current?.audioFilename ? await fileExists(this.audioPath(current.audioFilename)) : false
         if (!audioPresent && current) {
-          try { this.repository.finishStaged(current, Date.now()); return } catch { return }
+          try {
+            this.repository.finishStaged(current, Date.now())
+            diagnostics.record({ severity: 'info', subsystem: 'database', event: 'processing.finalization.recovered', message: 'Se publicó el resultado desde el staging después de confirmar que el audio ya no existe.', captureId, phase: 'database_commit' })
+            return
+          } catch {
+            diagnostics.record({ severity: 'warning', subsystem: 'database', event: 'processing.finalization.deferred', message: 'La finalización del resultado desde staging quedó pendiente.', code: 'FINALIZATION_PENDING', captureId, phase: 'database_commit' })
+            return
+          }
         }
         this.repository.discardStaging(captureId)
       }
       const current = this.repository.findCapture(captureId)
       if (current?.audioFilename && !(await fileExists(this.audioPath(current.audioFilename)))) {
+        diagnostics.record({ severity: 'error', subsystem: 'filesystem', event: 'processing.audio_missing', message: 'El archivo de audio ya no está disponible durante el procesamiento.', code: 'AUDIO_MISSING', captureId, phase })
         await this.markProcessingFailure(captureId, 'AUDIO_MISSING')
         return
       }
       const failureCode = error instanceof AppError ? error.code : 'PROCESSING_FAILED'
       await this.markProcessingFailure(captureId, failureCode)
+      diagnostics.record({
+        severity: 'error',
+        subsystem: phase === 'transcription' || phase === 'summary_generation' ? 'provider' : 'processing',
+        event: 'processing.failed', message: 'Falló una etapa del procesamiento de la captura.',
+        code: failureCode, captureId, phase, durationMs: Date.now() - startedAt,
+      })
     }
   }
 
@@ -453,13 +528,42 @@ export class MeetingNotesService {
         audioFilename: event.fileName,
         updatedAt: now,
       })
+      diagnostics.record({ severity: 'info', subsystem: 'capture', event: 'capture.helper.ready', message: 'El helper inició los flujos de audio y está listo.', captureId })
     } else if (event.type === 'error') {
+      diagnostics.record({
+        severity: 'error', subsystem: 'capture', event: 'capture.helper.reported_error',
+        message: 'El helper reportó un fallo durante la captura.', code: 'CAPTURE_FAILED',
+        captureId, helperErrorCode: classifyHelperDiagnostic(event.message) ?? 'HELPER_REPORTED_ERROR',
+      })
       await this.markCaptureFailure(captureId, 'CAPTURE_FAILED', true)
     }
   }
 
   private async onHelperExit(captureId: string, session: import('./captures/native-capture').NativeCaptureSession, exitCode: number) {
     const capture = this.repository.findCapture(captureId)
+    const expectedExit = exitCode === 0 && !session.protocolError && (session.cancelled || Boolean(session.confirmedFileName && session.confirmedFileName === session.fileName))
+    diagnostics.record({
+      severity: expectedExit ? 'info' : 'error',
+      subsystem: 'capture',
+      event: 'capture.helper.exited',
+      message: session.protocolError
+        ? 'El helper terminó después de una salida que no coincide con el protocolo esperado.'
+        : expectedExit
+          ? 'El helper terminó después de confirmar la operación solicitada.'
+          : 'El helper terminó sin confirmar correctamente la captura.',
+      code: session.protocolError ? 'HELPER_PROTOCOL_ERROR' : exitCode === 0 ? 'HELPER_EXITED_EARLY' : 'HELPER_EXIT_NONZERO',
+      captureId,
+      helperExitCode: exitCode,
+      helperReadyReceived: session.readyReceived,
+      helperEvent: session.lastHelperEvent ?? 'none',
+      helperErrorCode: session.helperErrorCode ?? undefined,
+      helperExceptionType: session.helperExceptionType,
+      helperNativeErrorCode: session.helperNativeErrorCode,
+      helperSourceLine: session.helperSourceLine,
+      helperFunction: session.helperFunction,
+      protocolError: session.protocolError,
+      stderrCodes: session.stderrCodes,
+    })
     if (!capture || capture.status === 'failed') {
       if (session.fileName) await this.removeCaptureAudio(session.fileName)
       if (this.activeCaptureId === captureId) this.activeCaptureId = null
@@ -496,6 +600,10 @@ export class MeetingNotesService {
     this.repository.updateCapture(captureId, {
       status: 'failed', audioFilename: null, cancelRequestedAt: null, failedAt: now, updatedAt: now, failureCode: code,
     })
+    diagnostics.record({
+      severity: 'error', subsystem: 'capture', event: 'capture.failed',
+      message: 'La captura quedó en estado fallido y se limpió el audio parcial.', code, captureId,
+    })
   }
 
   private async removeCaptureAudio(fileName: string | null) {
@@ -512,6 +620,7 @@ export class MeetingNotesService {
     const removed = await this.removeCaptureAudio(fileName)
     if (removed) {
       this.repository.deleteCapture(captureId)
+      diagnostics.record({ severity: 'info', subsystem: 'capture', event: 'capture.cancel.completed', message: 'Se descartó el audio parcial y se completó la cancelación.', captureId })
       return
     }
     const current = this.repository.findCapture(captureId)
@@ -519,6 +628,7 @@ export class MeetingNotesService {
     this.repository.updateCapture(captureId, {
       status: 'failed', audioFilename: fileName, cancelRequestedAt: null, failedAt: Date.now(), updatedAt: Date.now(), failureCode: 'CANCEL_CLEANUP_FAILED',
     })
+    diagnostics.record({ severity: 'error', subsystem: 'filesystem', event: 'capture.cancel_cleanup.failed', message: 'No se pudo eliminar el audio parcial durante la cancelación.', code: 'CANCEL_CLEANUP_FAILED', captureId })
   }
 
   private async removeOrphanAudio() {

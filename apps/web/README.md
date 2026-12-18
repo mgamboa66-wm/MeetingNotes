@@ -4,6 +4,8 @@ Interfaz SPA local construida con React, TypeScript estricto, Vite, Tailwind CSS
 
 La interfaz separa **Capturar** —incluidas las capturas fallidas— de **Historial** mediante pestañas. La pestaña de captura se abre primero y señala si hay capturas fallidas pendientes. El título y el idioma se eligen antes de grabar; al detener la captura, el procesamiento comienza automáticamente. Si la solicitud falla o se restaura una captura lista, se puede reintentar desde Capturar. Al completar la generación, muestra un toast y abre el historial.
 
+En la rama `debug-version` hay una pestaña adicional **Diagnóstico** con el estado básico del entorno y la secuencia reciente de eventos de la API local. El registro es temporal, limitado a 300 eventos y no incluye audio, transcripciones ni claves.
+
 ## Ejecutar en desarrollo
 
 En una terminal, prepara e inicia primero la API siguiendo [apps/api/README.md](../api/README.md). En otra terminal, desde esta carpeta, instala las dependencias —esto generará el `bun.lock` propio de la interfaz— y arranca Vite:

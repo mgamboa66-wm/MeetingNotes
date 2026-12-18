@@ -3,6 +3,7 @@ import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { getApiHealth } from '../features/capture/api'
 import { CaptureWorkspace } from '../features/capture/CaptureWorkspace'
 import { useFailedCaptures } from '../features/capture/useFailedCaptures'
+import { DiagnosticsPanel } from '../features/diagnostics/DiagnosticsPanel'
 import { getMeeting } from '../features/meetings/api'
 import { MeetingHistoryPanel } from '../features/meetings/MeetingHistoryPanel'
 import { describeApiError } from '../shared/api/client'
@@ -16,7 +17,7 @@ interface ToastState {
   key: number
 }
 
-type AppTab = 'capture' | 'history'
+type AppTab = 'capture' | 'history' | 'diagnostics'
 
 export function MeetingNotesApp() {
   const queryClient = useQueryClient()
@@ -25,6 +26,7 @@ export function MeetingNotesApp() {
   const activeTabRef = useRef<AppTab>('capture')
   const captureTabRef = useRef<HTMLButtonElement>(null)
   const historyTabRef = useRef<HTMLButtonElement>(null)
+  const diagnosticsTabRef = useRef<HTMLButtonElement>(null)
   const healthQuery = useQuery({
     queryKey: queryKeys.health,
     queryFn: getApiHealth,
@@ -64,18 +66,22 @@ export function MeetingNotesApp() {
   function selectAdjacentTab(event: KeyboardEvent<HTMLButtonElement>) {
     let nextTab: AppTab | null = null
     if (event.key === 'ArrowRight' || event.key === 'ArrowLeft') {
-      nextTab = activeTab === 'capture' ? 'history' : 'capture'
+      const tabs: AppTab[] = ['capture', 'history', 'diagnostics']
+      const currentIndex = tabs.indexOf(activeTab)
+      const offset = event.key === 'ArrowRight' ? 1 : -1
+      nextTab = tabs[(currentIndex + offset + tabs.length) % tabs.length]
     } else if (event.key === 'Home') {
       nextTab = 'capture'
     } else if (event.key === 'End') {
-      nextTab = 'history'
+      nextTab = 'diagnostics'
     }
 
     if (!nextTab) return
     event.preventDefault()
     selectTab(nextTab)
     if (nextTab === 'capture') captureTabRef.current?.focus()
-    else historyTabRef.current?.focus()
+    else if (nextTab === 'history') historyTabRef.current?.focus()
+    else diagnosticsTabRef.current?.focus()
   }
 
   useEffect(() => {
@@ -128,6 +134,20 @@ export function MeetingNotesApp() {
           >
             Historial
           </button>
+          <button
+            ref={diagnosticsTabRef}
+            id="diagnostics-tab"
+            type="button"
+            role="tab"
+            aria-selected={activeTab === 'diagnostics'}
+            aria-controls="diagnostics-panel"
+            tabIndex={activeTab === 'diagnostics' ? 0 : -1}
+            onClick={() => selectTab('diagnostics')}
+            onKeyDown={selectAdjacentTab}
+            className={`inline-flex min-h-11 items-center border-b-2 px-4 text-base font-semibold transition-colors focus-visible:outline-3 focus-visible:outline-offset-2 focus-visible:outline-focus ${activeTab === 'diagnostics' ? 'border-focus text-ink' : 'border-transparent text-muted hover:text-ink'}`}
+          >
+            Diagnóstico
+          </button>
         </div>
       </div>
 
@@ -150,6 +170,16 @@ export function MeetingNotesApp() {
         className="mt-6 max-w-4xl focus-visible:outline-3 focus-visible:outline-offset-2 focus-visible:outline-focus"
       >
         <MeetingHistoryPanel onNotify={notify} />
+      </div>
+      <div
+        id="diagnostics-panel"
+        role="tabpanel"
+        aria-labelledby="diagnostics-tab"
+        tabIndex={0}
+        hidden={activeTab !== 'diagnostics'}
+        className="focus-visible:outline-3 focus-visible:outline-offset-2 focus-visible:outline-focus"
+      >
+        <DiagnosticsPanel active={activeTab === 'diagnostics'} />
       </div>
 
       <Toast message={toast?.message ?? null} kind={toast?.kind} key={toast?.key} />

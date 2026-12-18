@@ -24,6 +24,10 @@ Los helpers envían PCM mono a FFmpeg durante la captura y guardan directamente 
 
 No se escriben claves, audio, transcripciones, prompts, rutas locales ni errores crudos del proveedor en logs o respuestas.
 
+## Diagnóstico de la rama `debug-version`
+
+Esta rama escribe eventos estructurados `[MeetingNotes debug]` en la consola y los mantiene en memoria para la pestaña **Diagnóstico** de la SPA. El registro conserva como máximo 300 eventos y se vacía al reiniciar la API o al usar **Limpiar registro**. Incluye etapas, códigos de error, tiempos, resultado de preparación, código de salida del helper y categorías seguras de sus mensajes de error. De los tracebacks del helper solo conserva el tipo de excepción, un posible código nativo y el número de línea/función; no guarda las líneas crudas. Los eventos de diagnóstico no incluyen claves, audio, transcripciones, prompts ni rutas locales. El endpoint y la pestaña son herramientas de depuración de esta rama; no se agregan al contrato v1.
+
 ## Alcance de verificación
 
 El helper macOS se debe compilar y verificar en un equipo macOS con permisos de captura. El helper WASAPI requiere instalación y verificación real en Windows; no se declara validado desde macOS. No usar audio de reuniones reales para las verificaciones.

@@ -1,5 +1,6 @@
 import { existsSync } from 'node:fs'
 import { join } from 'node:path'
+import { classifyHelperDiagnostic, diagnostics, extractSafeHelperDetails, type HelperDiagnosticCode } from '../diagnostics/log'
 import { helperEventSchema, type HelperEvent } from './events'
 
 export interface NativeCaptureSession {
@@ -8,6 +9,14 @@ export interface NativeCaptureSession {
   confirmedFileName: string | null
   cancelled: boolean
   protocolError: boolean
+  readyReceived: boolean
+  lastHelperEvent: HelperEvent['type'] | null
+  helperErrorCode: HelperDiagnosticCode | null
+  stderrCodes: HelperDiagnosticCode[]
+  helperExceptionType?: string
+  helperNativeErrorCode?: number
+  helperSourceLine?: number
+  helperFunction?: string
 }
 
 type OnEvent = (event: HelperEvent) => Promise<void> | void
@@ -16,27 +25,40 @@ type OnExit = (session: NativeCaptureSession, exitCode: number) => Promise<void>
 export class NativeCapture {
   private active: { session: NativeCaptureSession; child: ReturnType<typeof Bun.spawn>; reader: Promise<void>; finished: Promise<void>; command: 'stop' | 'cancel' | null } | null = null
 
-  async start(directory: string, onEvent: OnEvent, onExit: OnExit): Promise<NativeCaptureSession> {
+  async start(directory: string, onEvent: OnEvent, onExit: OnExit, captureId?: string): Promise<NativeCaptureSession> {
     if (this.active) throw new Error('CAPTURE_ALREADY_ACTIVE')
     const command = this.command(directory)
-    const child = Bun.spawn(command, { stdin: 'pipe', stdout: 'pipe', stderr: 'ignore' })
+    const child = Bun.spawn(command, { stdin: 'pipe', stdout: 'pipe', stderr: 'pipe' })
+    const runtime = this.runtimeSummary()
+    diagnostics.record({
+      severity: 'info', subsystem: 'capture', event: 'capture.helper.spawned',
+      message: 'Se inició el proceso auxiliar de captura.',
+      code: process.platform === 'win32' ? runtime.pythonEnvironment : process.platform,
+      captureId,
+    })
     const session: NativeCaptureSession = {
       fileName: null,
       level: 0,
       confirmedFileName: null,
       cancelled: false,
       protocolError: false,
+      readyReceived: false,
+      lastHelperEvent: null,
+      helperErrorCode: null,
+      stderrCodes: [],
     }
 
     const reader = this.readEvents(child, session, onEvent)
+    const stderrReader = this.readStderr(child, session)
     const finished = child.exited.then(async (exitCode) => {
       try {
         await reader
       } catch {
         session.protocolError = true
       }
+      await stderrReader.catch(() => undefined)
       try {
-        await onExit(session, session.protocolError ? -1 : exitCode)
+        await onExit(session, exitCode)
       } finally {
         if (this.active?.session === session) this.active = null
       }
@@ -49,6 +71,22 @@ export class NativeCapture {
 
   level(): number | null {
     return this.active?.session.level ?? null
+  }
+
+  runtimeSummary() {
+    if (process.platform === 'win32') {
+      const localPython = join(import.meta.dir, '../../native/windows/.venv/Scripts/python.exe')
+      const helperPath = join(import.meta.dir, '../../native/windows/AudioCapture.py')
+      return {
+        helperAvailable: existsSync(helperPath),
+        pythonEnvironment: existsSync(localPython) ? 'local-venv-present' as const : 'py-launcher-fallback' as const,
+      }
+    }
+    if (process.platform === 'darwin') {
+      const helperPath = join(import.meta.dir, '../../native/macos/build/MeetingNotesAudioCapture.app/Contents/MacOS/MeetingNotesAudioCapture')
+      return { helperAvailable: existsSync(helperPath), pythonEnvironment: 'not-applicable' as const }
+    }
+    return { helperAvailable: false, pythonEnvironment: 'not-applicable' as const }
   }
 
   async stop(): Promise<void> {
@@ -113,14 +151,53 @@ export class NativeCapture {
           try { raw = JSON.parse(line) } catch { throw new Error('CAPTURE_HELPER_OUTPUT_INVALID') }
           const event = helperEventSchema.safeParse(raw)
           if (!event.success) throw new Error('CAPTURE_HELPER_OUTPUT_INVALID')
-          if (event.data.type === 'ready') session.fileName = event.data.fileName
+          session.lastHelperEvent = event.data.type
+          if (event.data.type === 'ready') {
+            session.readyReceived = true
+            session.fileName = event.data.fileName
+          }
           if (event.data.type === 'meter') session.level = event.data.rms
           if (event.data.type === 'stopped') session.confirmedFileName = event.data.fileName
           if (event.data.type === 'cancelled') session.cancelled = true
+          if (event.data.type === 'error') {
+            session.helperErrorCode = classifyHelperDiagnostic(event.data.message) ?? 'HELPER_REPORTED_ERROR'
+            Object.assign(session, extractSafeHelperDetails(event.data.message))
+          }
           await onEvent(event.data)
         }
       }
       if (buffered.trim()) throw new Error('CAPTURE_HELPER_OUTPUT_INVALID')
+    } finally {
+      reader.releaseLock()
+    }
+  }
+
+  private async readStderr(child: ReturnType<typeof Bun.spawn>, session: NativeCaptureSession) {
+    const stream = child.stderr
+    if (!stream || typeof stream === 'number') return
+    const reader = stream.getReader()
+    const decoder = new TextDecoder()
+    let buffered = ''
+    const recordLine = (line: string) => {
+      const code = classifyHelperDiagnostic(line)
+      if (code && !session.stderrCodes.includes(code)) session.stderrCodes.push(code)
+      Object.assign(session, extractSafeHelperDetails(line))
+    }
+    try {
+      while (true) {
+        const part = await reader.read()
+        if (part.done) break
+        buffered += decoder.decode(part.value, { stream: true })
+        let newline = buffered.indexOf('\n')
+        while (newline >= 0) {
+          recordLine(buffered.slice(0, newline))
+          buffered = buffered.slice(newline + 1)
+          newline = buffered.indexOf('\n')
+        }
+        if (buffered.length > 2048) buffered = buffered.slice(-512)
+      }
+      buffered += decoder.decode()
+      if (buffered.trim()) recordLine(buffered)
     } finally {
       reader.releaseLock()
     }

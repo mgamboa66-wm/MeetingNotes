@@ -4,13 +4,19 @@ import { apiErrorEnvelopeSchema } from './schemas'
 export class ApiError extends Error {
   readonly status: number
   readonly code: string
+  readonly detail: string | null
 
-  constructor(status: number, code: string) {
+  constructor(status: number, code: string, detail: string | null = null) {
     super(code)
     this.status = status
     this.code = code
+    this.detail = detail
     this.name = 'ApiError'
   }
+}
+
+function logApiFailure(method: string, status: number, code: string, detail?: string) {
+  console.error('[MeetingNotes debug]', { subsystem: 'ui-api', event: 'request.failed', method, status, code, detail })
 }
 
 async function readResponse(response: Response): Promise<unknown> {
@@ -41,13 +47,17 @@ export async function requestJson<T>(
       credentials: 'omit',
     })
   } catch {
+    logApiFailure(init.method ?? 'GET', 0, 'NETWORK_ERROR')
     throw new ApiError(0, 'NETWORK_ERROR')
   }
 
   const body = await readResponse(response)
   if (!response.ok) {
     const error = apiErrorEnvelopeSchema.safeParse(body)
-    throw new ApiError(response.status, error.success ? error.data.error.code : 'REQUEST_FAILED')
+    const code = error.success ? error.data.error.code : 'REQUEST_FAILED'
+    const detail = error.success ? error.data.error.message : undefined
+    logApiFailure(init.method ?? 'GET', response.status, code, detail)
+    throw new ApiError(response.status, code, detail ?? null)
   }
 
   const parsed = schema.safeParse(body)
@@ -76,13 +86,17 @@ export async function requestNoContent(path: string, init: RequestInit = {}): Pr
       credentials: 'omit',
     })
   } catch {
+    logApiFailure(init.method ?? 'GET', 0, 'NETWORK_ERROR')
     throw new ApiError(0, 'NETWORK_ERROR')
   }
 
   if (response.ok) return
   const body = await readResponse(response)
   const error = apiErrorEnvelopeSchema.safeParse(body)
-  throw new ApiError(response.status, error.success ? error.data.error.code : 'REQUEST_FAILED')
+  const code = error.success ? error.data.error.code : 'REQUEST_FAILED'
+  const detail = error.success ? error.data.error.message : undefined
+  logApiFailure(init.method ?? 'GET', response.status, code, detail)
+  throw new ApiError(response.status, code, detail ?? null)
 }
 
 export function describeApiError(error: unknown): string {

@@ -2,6 +2,7 @@ import { Hono, type Context } from 'hono'
 import type { ContentfulStatusCode } from 'hono/utils/http-status'
 import { z } from 'zod'
 import { ALLOWED_ORIGINS } from '../config'
+import { diagnostics, safeMethod, safeRoute } from '../diagnostics/log'
 import { AppError, errors } from './errors'
 import type { MeetingNotesService } from '../service'
 
@@ -59,10 +60,30 @@ export function createApp(service: MeetingNotesService) {
       context.header('Access-Control-Allow-Headers', 'Content-Type')
       return context.body(null, 204)
     }
+    const startedAt = Date.now()
     await next()
+    const route = safeRoute(context.req.path)
+    if (route.startsWith('/api/debug/diagnostics')) return
+    if (context.req.method !== 'GET' || context.res.status >= 400) {
+      diagnostics.record({
+        severity: context.res.status >= 500 ? 'error' : context.res.status >= 400 ? 'warning' : 'info',
+        subsystem: 'http',
+        event: context.res.status >= 400 ? 'http.request.failed' : 'http.request.completed',
+        message: context.res.status >= 400 ? 'La solicitud local no terminó correctamente.' : 'Se completó una solicitud local.',
+        method: safeMethod(context.req.method),
+        route,
+        status: context.res.status,
+        durationMs: Date.now() - startedAt,
+      })
+    }
   })
 
   app.get('/api/health', (context) => context.json({ ok: true, service: 'meetingnotes-api' }))
+  app.get('/api/debug/diagnostics', (context) => context.json(service.debugDiagnostics()))
+  app.post('/api/debug/diagnostics/clear', (context) => {
+    service.clearDebugDiagnostics()
+    return context.body(null, 204)
+  })
 
   app.post('/api/captures', async (context) => context.json(await service.startCapture(), 201))
   app.get('/api/captures/:captureId', async (context) => {
@@ -138,6 +159,11 @@ export function createApp(service: MeetingNotesService) {
   app.notFound((context) => context.json({ error: { code: 'NOT_FOUND', message: 'El recurso no existe.' } }, 404))
   app.onError((error, context) => {
     const failure = error instanceof AppError ? error : errors.internal()
+    diagnostics.record({
+      severity: 'error', subsystem: 'http', event: 'http.request.rejected',
+      message: failure.message, code: failure.code, method: safeMethod(context.req.method),
+      route: safeRoute(context.req.path), status: failure.status,
+    })
     return context.json({ error: { code: failure.code, message: failure.message } }, failure.status as ContentfulStatusCode)
   })
   return app

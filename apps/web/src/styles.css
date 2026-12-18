@@ -142,6 +142,35 @@ button:disabled {
   animation: capture-progress-indeterminate 1.5s ease-in-out infinite;
 }
 
+.diagnostics-event-list {
+  display: grid;
+  max-height: min(68vh, 760px);
+  gap: 8px;
+  overflow: auto;
+  margin: 0;
+  padding: 0 4px 0 0;
+  list-style: none;
+}
+
+.diagnostics-event {
+  border: 1px solid var(--color-line);
+  border-left-width: 4px;
+  background: #fff;
+  padding: 14px 16px;
+}
+
+.diagnostics-event-info {
+  border-left-color: var(--color-brand-strong);
+}
+
+.diagnostics-event-warning {
+  border-left-color: #9a6900;
+}
+
+.diagnostics-event-error {
+  border-left-color: var(--color-negative);
+}
+
 @keyframes capture-progress-indeterminate {
   from {
     transform: translateX(-120%);
