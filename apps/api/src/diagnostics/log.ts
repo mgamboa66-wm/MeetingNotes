@@ -45,6 +45,10 @@ export interface DiagnosticEvent {
   helperOutputType?: HelperOutputType
   helperOutputLineLength?: number
   helperOutputStartsWithJson?: boolean
+  helperOutputPreview?: string
+  helperOutputPreviewTruncated?: boolean
+  helperStderrPreview?: string
+  helperStderrPreviewTruncated?: boolean
   helperProtocolSchemaProblems?: string[]
   stderrCodes?: HelperDiagnosticCode[]
 }
@@ -79,6 +83,12 @@ class DiagnosticLog {
 }
 
 export const diagnostics = new DiagnosticLog()
+
+export function redactOpenAiApiKey(value: string) {
+  const configuredKey = Bun.env.OPENAI_API_KEY?.trim()
+  const configuredKeyRedacted = configuredKey ? value.split(configuredKey).join('[REDACTED_OPENAI_API_KEY]') : value
+  return configuredKeyRedacted.replace(/\bsk-[A-Za-z0-9_-]{12,}\b/g, '[REDACTED_OPENAI_API_KEY]')
+}
 
 export function classifyHelperDiagnostic(value: string): HelperDiagnosticCode | null {
   const message = value.toLowerCase()

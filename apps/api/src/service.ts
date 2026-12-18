@@ -566,6 +566,10 @@ export class MeetingNotesService {
       helperOutputType: session.protocolOutputType ?? undefined,
       helperOutputLineLength: session.protocolOutputLineLength,
       helperOutputStartsWithJson: session.protocolOutputStartsWithJson,
+      helperOutputPreview: session.protocolOutputPreview,
+      helperOutputPreviewTruncated: session.protocolOutputPreviewTruncated,
+      helperStderrPreview: expectedExit ? undefined : session.helperStderrPreview,
+      helperStderrPreviewTruncated: expectedExit ? undefined : session.helperStderrPreviewTruncated,
       helperProtocolSchemaProblems: session.protocolSchemaProblems,
       stderrCodes: session.stderrCodes,
     })

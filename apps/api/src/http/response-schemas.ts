@@ -86,6 +86,10 @@ export const diagnosticsEventSchema = z.object({
   helperOutputType: z.enum(['ready', 'meter', 'error', 'stopped', 'cancelled', 'unknown']).optional(),
   helperOutputLineLength: z.number().int().min(0).optional(),
   helperOutputStartsWithJson: z.boolean().optional(),
+  helperOutputPreview: z.string().max(1_000).optional(),
+  helperOutputPreviewTruncated: z.boolean().optional(),
+  helperStderrPreview: z.string().max(4_000).optional(),
+  helperStderrPreviewTruncated: z.boolean().optional(),
   helperProtocolSchemaProblems: z.array(z.string().max(80)).max(8).optional(),
   stderrCodes: z.array(z.enum([
     'PORTAUDIO_STATUS_FLAGS', 'SYSTEM_STREAM_ERROR', 'MICROPHONE_STREAM_ERROR',

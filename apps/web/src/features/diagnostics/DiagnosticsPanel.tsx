@@ -140,13 +140,19 @@ export function DiagnosticsPanel({ active }: { active: boolean }) {
                       <code>{event.event}</code>
                     </div>
                     <p className="mb-0 mt-2 text-sm font-semibold leading-5 text-ink">{event.message}</p>
-                    {eventDetails(event).length > 0 || event.stderrCodes?.length || event.captureId ? (
+                    {eventDetails(event).length > 0 || event.stderrCodes?.length || event.helperOutputPreview || event.helperStderrPreview || event.captureId ? (
                       <dl className="mt-3 grid gap-x-4 gap-y-2 text-xs sm:grid-cols-2">
                         {eventDetails(event).map(([label, value]) => (
                           <div key={label} className="min-w-0"><dt className="font-semibold text-muted">{label}</dt><dd className="mt-0.5 break-all font-mono text-ink">{value}</dd></div>
                         ))}
                         {event.stderrCodes?.length ? (
                           <div className="sm:col-span-2"><dt className="font-semibold text-muted">Resumen seguro de stderr del helper</dt><dd className="mt-0.5 space-y-1 text-ink">{event.stderrCodes.map((code) => <p key={code} className="m-0">{helperCodeLabel(code)}</p>)}</dd></div>
+                        ) : null}
+                        {event.helperOutputPreview ? (
+                          <div className="sm:col-span-2"><dt className="font-semibold text-muted">Salida stdout inválida del helper{event.helperOutputPreviewTruncated ? ' (fragmento truncado)' : ''}</dt><dd><pre className="mt-1 max-h-48 overflow-auto whitespace-pre-wrap break-all rounded bg-surface-muted p-2 font-mono text-xs text-ink">{event.helperOutputPreview}</pre></dd></div>
+                        ) : null}
+                        {event.helperStderrPreview ? (
+                          <div className="sm:col-span-2"><dt className="font-semibold text-muted">Fragmento de stderr del helper{event.helperStderrPreviewTruncated ? ' (fragmento truncado)' : ''}</dt><dd><pre className="mt-1 max-h-64 overflow-auto whitespace-pre-wrap break-all rounded bg-surface-muted p-2 font-mono text-xs text-ink">{event.helperStderrPreview}</pre></dd></div>
                         ) : null}
                         {event.captureId ? <div className="min-w-0"><dt className="font-semibold text-muted">Capture ID</dt><dd className="mt-0.5 break-all font-mono text-ink">{event.captureId}</dd></div> : null}
                       </dl>

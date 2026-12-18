@@ -1,6 +1,6 @@
 import { existsSync } from 'node:fs'
 import { join } from 'node:path'
-import { classifyHelperDiagnostic, diagnostics, extractSafeHelperDetails, type HelperDiagnosticCode, type HelperOutputType, type HelperProtocolErrorCode } from '../diagnostics/log'
+import { classifyHelperDiagnostic, diagnostics, extractSafeHelperDetails, redactOpenAiApiKey, type HelperDiagnosticCode, type HelperOutputType, type HelperProtocolErrorCode } from '../diagnostics/log'
 import { helperEventSchema, type HelperEvent } from './events'
 
 export interface NativeCaptureSession {
@@ -21,8 +21,16 @@ export interface NativeCaptureSession {
   protocolOutputType: HelperOutputType | null
   protocolOutputLineLength?: number
   protocolOutputStartsWithJson?: boolean
+  protocolOutputPreview?: string
+  protocolOutputPreviewTruncated?: boolean
+  helperStderrPreview?: string
+  helperStderrPreviewTruncated?: boolean
   protocolSchemaProblems?: string[]
 }
+
+const MAX_PROTOCOL_OUTPUT_PREVIEW = 1_000
+const MAX_HELPER_STDERR_PREVIEW = 4_000
+const MAX_OPENAI_KEY_REDACTION_OVERLAP = 4_096
 
 type OnEvent = (event: HelperEvent) => Promise<void> | void
 type OnExit = (session: NativeCaptureSession, exitCode: number) => Promise<void> | void
@@ -153,6 +161,9 @@ export class NativeCapture {
       session.protocolErrorCode ??= code
       session.protocolOutputLineLength = line.length
       session.protocolOutputStartsWithJson = line.trimStart().startsWith('{')
+      const redactedLine = redactOpenAiApiKey(line)
+      session.protocolOutputPreview = redactedLine.slice(0, MAX_PROTOCOL_OUTPUT_PREVIEW)
+      session.protocolOutputPreviewTruncated = redactedLine.length > MAX_PROTOCOL_OUTPUT_PREVIEW
       const type = raw && typeof raw === 'object' && 'type' in raw ? raw.type : undefined
       session.protocolOutputType = type === 'ready' || type === 'meter' || type === 'error' || type === 'stopped' || type === 'cancelled'
         ? type
@@ -227,6 +238,20 @@ export class NativeCapture {
     const reader = stream.getReader()
     const decoder = new TextDecoder()
     let buffered = ''
+    let stderrPreview = ''
+    let stderrPreviewTruncated = false
+    const configuredKeyLength = Bun.env.OPENAI_API_KEY?.trim().length ?? 0
+    const stderrCaptureLimit = MAX_HELPER_STDERR_PREVIEW + Math.min(configuredKeyLength, MAX_OPENAI_KEY_REDACTION_OVERLAP)
+    const appendStderrPreview = (value: string) => {
+      if (!value) return
+      const remaining = stderrCaptureLimit - stderrPreview.length
+      if (remaining <= 0) {
+        stderrPreviewTruncated = true
+        return
+      }
+      stderrPreview += value.slice(0, remaining)
+      if (value.length > remaining) stderrPreviewTruncated = true
+    }
     const recordLine = (line: string) => {
       const code = classifyHelperDiagnostic(line)
       if (code && !session.stderrCodes.includes(code)) session.stderrCodes.push(code)
@@ -236,7 +261,9 @@ export class NativeCapture {
       while (true) {
         const part = await reader.read()
         if (part.done) break
-        buffered += decoder.decode(part.value, { stream: true })
+        const decoded = decoder.decode(part.value, { stream: true })
+        buffered += decoded
+        appendStderrPreview(decoded)
         let newline = buffered.indexOf('\n')
         while (newline >= 0) {
           recordLine(buffered.slice(0, newline))
@@ -245,8 +272,15 @@ export class NativeCapture {
         }
         if (buffered.length > 2048) buffered = buffered.slice(-512)
       }
-      buffered += decoder.decode()
+      const finalDecoded = decoder.decode()
+      buffered += finalDecoded
+      appendStderrPreview(finalDecoded)
       if (buffered.trim()) recordLine(buffered)
+      if (stderrPreview.trim()) {
+        const redactedPreview = redactOpenAiApiKey(stderrPreview)
+        session.helperStderrPreview = redactedPreview.slice(0, MAX_HELPER_STDERR_PREVIEW)
+        session.helperStderrPreviewTruncated = stderrPreviewTruncated || redactedPreview.length > MAX_HELPER_STDERR_PREVIEW
+      }
     } finally {
       reader.releaseLock()
     }
