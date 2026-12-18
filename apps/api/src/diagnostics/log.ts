@@ -9,6 +9,13 @@ export type HelperDiagnosticCode =
   | 'PYTHON_DEPENDENCY_MISSING'
   | 'HELPER_EXCEPTION'
   | 'HELPER_REPORTED_ERROR'
+export type HelperProtocolErrorCode =
+  | 'OUTPUT_UNAVAILABLE'
+  | 'INVALID_JSON'
+  | 'INVALID_EVENT_SCHEMA'
+  | 'UNTERMINATED_EVENT'
+  | 'OUTPUT_READ_FAILED'
+export type HelperOutputType = 'ready' | 'meter' | 'error' | 'stopped' | 'cancelled' | 'unknown'
 
 export interface DiagnosticEvent {
   id: number
@@ -34,6 +41,11 @@ export interface DiagnosticEvent {
   helperSourceLine?: number
   helperFunction?: string
   protocolError?: boolean
+  helperProtocolErrorCode?: HelperProtocolErrorCode
+  helperOutputType?: HelperOutputType
+  helperOutputLineLength?: number
+  helperOutputStartsWithJson?: boolean
+  helperProtocolSchemaProblems?: string[]
   stderrCodes?: HelperDiagnosticCode[]
 }
 

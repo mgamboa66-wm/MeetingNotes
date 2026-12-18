@@ -562,6 +562,11 @@ export class MeetingNotesService {
       helperSourceLine: session.helperSourceLine,
       helperFunction: session.helperFunction,
       protocolError: session.protocolError,
+      helperProtocolErrorCode: session.protocolErrorCode ?? undefined,
+      helperOutputType: session.protocolOutputType ?? undefined,
+      helperOutputLineLength: session.protocolOutputLineLength,
+      helperOutputStartsWithJson: session.protocolOutputStartsWithJson,
+      helperProtocolSchemaProblems: session.protocolSchemaProblems,
       stderrCodes: session.stderrCodes,
     })
     if (!capture || capture.status === 'failed') {

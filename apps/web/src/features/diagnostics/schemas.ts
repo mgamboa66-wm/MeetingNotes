@@ -36,6 +36,11 @@ export const diagnosticEventSchema = z.object({
   helperSourceLine: z.number().int().positive().optional(),
   helperFunction: z.string().max(60).optional(),
   protocolError: z.boolean().optional(),
+  helperProtocolErrorCode: z.enum(['OUTPUT_UNAVAILABLE', 'INVALID_JSON', 'INVALID_EVENT_SCHEMA', 'UNTERMINATED_EVENT', 'OUTPUT_READ_FAILED']).optional(),
+  helperOutputType: z.enum(['ready', 'meter', 'error', 'stopped', 'cancelled', 'unknown']).optional(),
+  helperOutputLineLength: z.number().int().min(0).optional(),
+  helperOutputStartsWithJson: z.boolean().optional(),
+  helperProtocolSchemaProblems: z.array(z.string().max(80)).max(8).optional(),
   stderrCodes: z.array(helperCodeSchema).optional(),
 }).strict()
 

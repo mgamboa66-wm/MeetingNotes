@@ -1,6 +1,6 @@
 import { existsSync } from 'node:fs'
 import { join } from 'node:path'
-import { classifyHelperDiagnostic, diagnostics, extractSafeHelperDetails, type HelperDiagnosticCode } from '../diagnostics/log'
+import { classifyHelperDiagnostic, diagnostics, extractSafeHelperDetails, type HelperDiagnosticCode, type HelperOutputType, type HelperProtocolErrorCode } from '../diagnostics/log'
 import { helperEventSchema, type HelperEvent } from './events'
 
 export interface NativeCaptureSession {
@@ -17,6 +17,11 @@ export interface NativeCaptureSession {
   helperNativeErrorCode?: number
   helperSourceLine?: number
   helperFunction?: string
+  protocolErrorCode: HelperProtocolErrorCode | null
+  protocolOutputType: HelperOutputType | null
+  protocolOutputLineLength?: number
+  protocolOutputStartsWithJson?: boolean
+  protocolSchemaProblems?: string[]
 }
 
 type OnEvent = (event: HelperEvent) => Promise<void> | void
@@ -46,6 +51,8 @@ export class NativeCapture {
       lastHelperEvent: null,
       helperErrorCode: null,
       stderrCodes: [],
+      protocolErrorCode: null,
+      protocolOutputType: null,
     }
 
     const reader = this.readEvents(child, session, onEvent)
@@ -55,6 +62,7 @@ export class NativeCapture {
         await reader
       } catch {
         session.protocolError = true
+        session.protocolErrorCode ??= 'OUTPUT_READ_FAILED'
       }
       await stderrReader.catch(() => undefined)
       try {
@@ -132,10 +140,24 @@ export class NativeCapture {
 
   private async readEvents(child: ReturnType<typeof Bun.spawn>, session: NativeCaptureSession, onEvent: OnEvent) {
     const stream = child.stdout
-    if (!stream || typeof stream === 'number') throw new Error('CAPTURE_HELPER_OUTPUT_UNAVAILABLE')
+    if (!stream || typeof stream === 'number') {
+      session.protocolError = true
+      session.protocolErrorCode = 'OUTPUT_UNAVAILABLE'
+      throw new Error('CAPTURE_HELPER_OUTPUT_UNAVAILABLE')
+    }
     const reader = stream.getReader()
     const decoder = new TextDecoder()
     let buffered = ''
+    const recordInvalidLine = (line: string, code: HelperProtocolErrorCode, raw?: unknown) => {
+      session.protocolError = true
+      session.protocolErrorCode ??= code
+      session.protocolOutputLineLength = line.length
+      session.protocolOutputStartsWithJson = line.trimStart().startsWith('{')
+      const type = raw && typeof raw === 'object' && 'type' in raw ? raw.type : undefined
+      session.protocolOutputType = type === 'ready' || type === 'meter' || type === 'error' || type === 'stopped' || type === 'cancelled'
+        ? type
+        : 'unknown'
+    }
     try {
       while (true) {
         const part = await reader.read()
@@ -148,9 +170,29 @@ export class NativeCapture {
           buffered = buffered.slice(newline + 1)
           if (!line) continue
           let raw: unknown
-          try { raw = JSON.parse(line) } catch { throw new Error('CAPTURE_HELPER_OUTPUT_INVALID') }
+          try { raw = JSON.parse(line) } catch {
+            recordInvalidLine(line, 'INVALID_JSON')
+            throw new Error('CAPTURE_HELPER_OUTPUT_INVALID')
+          }
           const event = helperEventSchema.safeParse(raw)
-          if (!event.success) throw new Error('CAPTURE_HELPER_OUTPUT_INVALID')
+          if (!event.success) {
+            recordInvalidLine(line, 'INVALID_EVENT_SCHEMA', raw)
+            session.protocolSchemaProblems = event.error.issues.slice(0, 8).map((issue) => {
+              const firstPath = issue.path[0]
+              const path = typeof firstPath === 'string' && ['type', 'fileName', 'message', 'rms', 'bytes'].includes(firstPath)
+                ? firstPath
+                : 'unknown'
+              const code = issue.code === 'unrecognized_keys'
+                ? 'unrecognized_keys'
+                : issue.code === 'invalid_type'
+                  ? 'invalid_type'
+                  : issue.code === 'too_small' || issue.code === 'too_big'
+                    ? 'constraint'
+                    : 'invalid_value'
+              return `${path}:${code}`
+            })
+            throw new Error('CAPTURE_HELPER_OUTPUT_INVALID')
+          }
           session.lastHelperEvent = event.data.type
           if (event.data.type === 'ready') {
             session.readyReceived = true
@@ -166,7 +208,14 @@ export class NativeCapture {
           await onEvent(event.data)
         }
       }
-      if (buffered.trim()) throw new Error('CAPTURE_HELPER_OUTPUT_INVALID')
+      if (buffered.trim()) {
+        recordInvalidLine(buffered, 'UNTERMINATED_EVENT')
+        throw new Error('CAPTURE_HELPER_OUTPUT_INVALID')
+      }
+    } catch (error) {
+      session.protocolError = true
+      session.protocolErrorCode ??= 'OUTPUT_READ_FAILED'
+      throw error
     } finally {
       reader.releaseLock()
     }

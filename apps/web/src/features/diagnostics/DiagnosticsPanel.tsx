@@ -29,6 +29,17 @@ function formatHelperExitCode(value: number) {
   return `${value} (0x${unsigned.toString(16).toUpperCase().padStart(8, '0')})`
 }
 
+function protocolErrorLabel(code: string) {
+  const labels: Record<string, string> = {
+    OUTPUT_UNAVAILABLE: 'El proceso no expuso un flujo stdout legible.',
+    INVALID_JSON: 'La salida del helper no era JSON válido.',
+    INVALID_EVENT_SCHEMA: 'El mensaje era JSON, pero no coincide con el contrato del helper.',
+    UNTERMINATED_EVENT: 'El helper cerró stdout con un mensaje incompleto.',
+    OUTPUT_READ_FAILED: 'Falló la lectura de stdout del helper.',
+  }
+  return labels[code] ?? code
+}
+
 function eventDetails(event: DiagnosticEvent) {
   return [
     event.code ? ['Código', event.code] as const : null,
@@ -45,6 +56,11 @@ function eventDetails(event: DiagnosticEvent) {
     event.helperNativeErrorCode !== undefined ? ['Código de error nativo', String(event.helperNativeErrorCode)] as const : null,
     event.helperSourceLine !== undefined ? ['Línea del helper', event.helperFunction ? `${event.helperSourceLine} (${event.helperFunction})` : String(event.helperSourceLine)] as const : null,
     event.protocolError !== undefined ? ['Protocolo inválido', event.protocolError ? 'Sí' : 'No'] as const : null,
+    event.helperProtocolErrorCode ? ['Motivo del error de protocolo', protocolErrorLabel(event.helperProtocolErrorCode)] as const : null,
+    event.helperOutputType ? ['Tipo declarado en la salida inválida', event.helperOutputType] as const : null,
+    event.helperOutputLineLength !== undefined ? ['Longitud de salida inválida', `${event.helperOutputLineLength} caracteres`] as const : null,
+    event.helperOutputStartsWithJson !== undefined ? ['La salida inválida empezaba con {', event.helperOutputStartsWithJson ? 'Sí' : 'No'] as const : null,
+    event.helperProtocolSchemaProblems?.length ? ['Campos que no pasaron esquema', event.helperProtocolSchemaProblems.join(', ')] as const : null,
   ].filter((detail): detail is readonly [string, string] => detail !== null)
 }
 
